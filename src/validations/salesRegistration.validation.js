@@ -4,7 +4,10 @@ const { objectId, password } = require('./custom.validation');
 
 const createSalesRegistration = {
   body: Joi.object({
-     promoCode: Joi.string().optional(),
+    promoCode: Joi.string()
+  .trim()
+  .allow('')
+  .optional(),
     subscriptionId: Joi.string()
       .required()
       .custom(objectId),

@@ -1,6 +1,5 @@
 
 const httpStatus = require('http-status');
-const mongoose = require('mongoose');
 
 const {
   User,
@@ -15,11 +14,14 @@ const roundMoney = (value) =>
   Math.round((value + Number.EPSILON) * 100) / 100;
 
 /**
- * Create customer with salesman discount
+ * Create customer with salesman discount and promo code
  */
 const createSalesRegistration = async (body, loggedInUser) => {
   if (!['sales', 'superadmin'].includes(loggedInUser.role)) {
-    throw new ApiError(httpStatus.FORBIDDEN, 'Only sales or superadmin can register customers');
+    throw new ApiError(
+      httpStatus.FORBIDDEN,
+      'Only sales or superadmin can register customers'
+    );
   }
 
   const {
@@ -31,6 +33,18 @@ const createSalesRegistration = async (body, loggedInUser) => {
     remarks,
   } = body;
 
+  // Explicitly declare and normalize promoCode
+  const promoCode = body.promoCode
+    ? String(body.promoCode).trim().toUpperCase()
+    : '';
+
+  if (!customer) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Customer details are required'
+    );
+  }
+
   // Validate customer role
   const allowedRoles = [
     'manufacture',
@@ -40,19 +54,32 @@ const createSalesRegistration = async (body, loggedInUser) => {
   ];
 
   if (!allowedRoles.includes(customer.role)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid customer role');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Invalid customer role'
+    );
   }
 
-  const email = customer.email.toLowerCase();
+  if (!customer.email) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Customer email is required'
+    );
+  }
 
-  // Check duplicate customer
+  const email = customer.email.toLowerCase().trim();
+
+  // Check duplicate customer email
   const existingUser = await User.findOne({ email });
 
   if (existingUser) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Customer email already registered');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Customer email already registered'
+    );
   }
 
-  // Find subscription plan
+  // Find active subscription plan
   const plan = await SubscriptionPlan.findOne({
     _id: subscriptionId,
     status: 'active',
@@ -60,51 +87,93 @@ const createSalesRegistration = async (body, loggedInUser) => {
   });
 
   if (!plan) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Subscription plan not found');
+    throw new ApiError(
+      httpStatus.NOT_FOUND,
+      'Subscription plan not found'
+    );
   }
 
-  const originalAmount = roundMoney(plan.finalAmount);
+  const originalAmount = roundMoney(Number(plan.finalAmount));
 
-  if (originalAmount < 1) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid subscription amount');
+  if (!Number.isFinite(originalAmount) || originalAmount < 1) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Invalid subscription amount'
+    );
   }
 
-  // Validate discount
+  // Validate discount type
   if (!['percentage', 'fixed'].includes(discountType)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid discount type');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Invalid discount type'
+    );
   }
 
-  if (!Number.isFinite(discountValue) || discountValue < 0) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid discount value');
+  // Validate discount value
+  if (
+    !Number.isFinite(Number(discountValue)) ||
+    Number(discountValue) < 0
+  ) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Invalid discount value'
+    );
   }
 
-  // Example company policy: maximum 30% discount
-  if (discountType === 'percentage' && discountValue > 30) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Maximum discount allowed is 30%');
-  }
+  const validDiscountValue = Number(discountValue);
 
-  if (discountType === 'fixed' && discountValue >= originalAmount) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Discount must be less than plan amount');
+  // Maximum 30% discount
+  if (
+    discountType === 'percentage' &&
+    validDiscountValue > 30
+  ) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Maximum discount allowed is 30%'
+    );
   }
 
   if (
-    !Number.isInteger(discountMaxUses) ||
-    discountMaxUses < 1 ||
-    discountMaxUses > 100
+    discountType === 'fixed' &&
+    validDiscountValue >= originalAmount
   ) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Discount uses must be between 1 and 100');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Discount must be less than plan amount'
+    );
   }
 
+  // Validate maximum discount uses
+  const validDiscountMaxUses = Number(discountMaxUses);
+
+  if (
+    !Number.isInteger(validDiscountMaxUses) ||
+    validDiscountMaxUses < 1 ||
+    validDiscountMaxUses > 100
+  ) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Discount uses must be between 1 and 100'
+    );
+  }
+
+  // Calculate discount
   const discountAmount = roundMoney(
     discountType === 'percentage'
-      ? (originalAmount * discountValue) / 100
-      : discountValue
+      ? (originalAmount * validDiscountValue) / 100
+      : validDiscountValue
   );
 
-  const discountedAmount = roundMoney(originalAmount - discountAmount);
+  const discountedAmount = roundMoney(
+    originalAmount - discountAmount
+  );
 
   if (discountedAmount < 1) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Minimum payable amount is ₹1');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Minimum payable amount is ₹1'
+    );
   }
 
   // Create customer using existing user service
@@ -116,6 +185,7 @@ const createSalesRegistration = async (body, loggedInUser) => {
     loggedInUser
   );
 
+  // Create sales registration
   try {
     const registration = await SalesRegistration.create({
       salesmanId: loggedInUser._id,
@@ -134,11 +204,14 @@ const createSalesRegistration = async (body, loggedInUser) => {
 
       originalAmount,
       discountType,
-      discountValue,
+      discountValue: validDiscountValue,
       discountAmount,
       discountedAmount,
-      promoCode,
-      discountMaxUses,
+
+      // Save promo code
+      promoCode: promoCode,
+
+      discountMaxUses: validDiscountMaxUses,
       discountUsedCount: 0,
 
       totalPaid: 0,
@@ -148,8 +221,6 @@ const createSalesRegistration = async (body, loggedInUser) => {
 
     return registration;
   } catch (error) {
-    // Do not silently leave an untracked customer.
-    // In production, use a MongoDB transaction for both creations.
     throw error;
   }
 };
@@ -169,7 +240,10 @@ const getSalesRegistrations = async (loggedInUser, options = {}) => {
       filter.salesmanId = options.salesmanId;
     }
   } else {
-    throw new ApiError(httpStatus.FORBIDDEN, 'Not authorized');
+    throw new ApiError(
+      httpStatus.FORBIDDEN,
+      'Not authorized'
+    );
   }
 
   if (options.customerRole) {
@@ -182,10 +256,36 @@ const getSalesRegistrations = async (loggedInUser, options = {}) => {
 
   if (options.search) {
     filter.$or = [
-      { customerName: { $regex: options.search, $options: 'i' } },
-      { companyName: { $regex: options.search, $options: 'i' } },
-      { customerEmail: { $regex: options.search, $options: 'i' } },
-      { customerMobile: { $regex: options.search, $options: 'i' } },
+      {
+        customerName: {
+          $regex: options.search,
+          $options: 'i',
+        },
+      },
+      {
+        companyName: {
+          $regex: options.search,
+          $options: 'i',
+        },
+      },
+      {
+        customerEmail: {
+          $regex: options.search,
+          $options: 'i',
+        },
+      },
+      {
+        customerMobile: {
+          $regex: options.search,
+          $options: 'i',
+        },
+      },
+      {
+        promoCode: {
+          $regex: options.search,
+          $options: 'i',
+        },
+      },
     ];
   }
 
@@ -207,16 +307,23 @@ const getSalesDashboard = async (loggedInUser) => {
   if (loggedInUser.role === 'sales') {
     match.salesmanId = loggedInUser._id;
   } else if (loggedInUser.role !== 'superadmin') {
-    throw new ApiError(httpStatus.FORBIDDEN, 'Not authorized');
+    throw new ApiError(
+      httpStatus.FORBIDDEN,
+      'Not authorized'
+    );
   }
 
   const [dashboard] = await SalesRegistration.aggregate([
-    { $match: match },
+    {
+      $match: match,
+    },
     {
       $group: {
         _id: null,
 
-        totalCustomers: { $sum: 1 },
+        totalCustomers: {
+          $sum: 1,
+        },
 
         totalDiscountUses: {
           $sum: '$discountUsedCount',
@@ -224,11 +331,16 @@ const getSalesDashboard = async (loggedInUser) => {
 
         totalDiscountAmount: {
           $sum: {
-            $multiply: ['$discountAmount', '$discountUsedCount'],
+            $multiply: [
+              '$discountAmount',
+              '$discountUsedCount',
+            ],
           },
         },
 
-        totalPaid: { $sum: '$totalPaid' },
+        totalPaid: {
+          $sum: '$totalPaid',
+        },
       },
     },
   ]);
@@ -265,7 +377,9 @@ const getMySalesOffer = async (customerId) => {
     );
   }
 
-  const originalAmount = Number(subscription.amount);
+  const originalAmount = Number(
+    subscription.finalAmount
+  );
 
   const discountUsedCount = Number(
     registration.discountUsedCount || 0
@@ -289,18 +403,21 @@ const getMySalesOffer = async (customerId) => {
       discountAmount =
         (originalAmount * registration.discountValue) / 100;
     } else if (registration.discountType === 'fixed') {
-      discountAmount = Number(registration.discountValue);
+      discountAmount = Number(
+        registration.discountValue
+      );
     }
   }
 
-  discountAmount = Math.min(
-    Math.max(discountAmount, 0),
-    originalAmount
+  discountAmount = roundMoney(
+    Math.min(
+      Math.max(discountAmount, 0),
+      originalAmount
+    )
   );
 
-  const payableAmount = Math.max(
-    originalAmount - discountAmount,
-    0
+  const payableAmount = roundMoney(
+    Math.max(originalAmount - discountAmount, 0)
   );
 
   return {
@@ -309,6 +426,10 @@ const getMySalesOffer = async (customerId) => {
       salesmanId: registration.salesmanId,
       customerId: registration.customerId,
       customerEmail: registration.customerEmail,
+
+      // Return promo code
+      promoCode: registration.promoCode || '',
+
       discountType: registration.discountType,
       discountValue: registration.discountValue,
       discountMaxUses,
@@ -330,7 +451,6 @@ const getMySalesOffer = async (customerId) => {
     },
   };
 };
-
 
 module.exports = {
   createSalesRegistration,
