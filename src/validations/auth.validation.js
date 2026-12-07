@@ -47,9 +47,14 @@ const register = {
       .default('orderwise')
       .optional(),
 
-    mobileNumber: Joi.string()
-      .pattern(/^[0-9]{10}$/) // Mobile number must be exactly 10 digits
-      .required(), // Mobile number is required
+   mobileNumber: Joi.string()
+  .trim()
+  .pattern(/^[0-9]{10}$/)
+  .required()
+  .messages({
+    'string.pattern.base': 'Mobile number must be exactly 10 digits',
+    'any.required': 'Mobile number is required',
+  }),
 
     refByEmail: Joi.string().optional(), // Optional array of reference emails
 
