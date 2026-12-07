@@ -520,13 +520,35 @@ const { createChannelPartner } = require('./channel.partner.service');
  */
 const createUser = async (userBody, loggedInUser) => {
   // Check if email already exists
-  if (await User.isEmailTaken(userBody.email)) {
-    throw new ApiError(
-      httpStatus.BAD_REQUEST,
-      'Email already taken'
-    );
-  }
+  // if (await User.isEmailTaken(userBody.email)) {
+  //   throw new ApiError(
+  //     httpStatus.BAD_REQUEST,
+  //     'Email already taken'
+  //   );
+  // }
+// Normalize email and mobile number
+userBody.email = userBody.email.toLowerCase().trim();
+userBody.mobileNumber = String(userBody.mobileNumber).trim();
 
+// Check duplicate email
+if (await User.isEmailTaken(userBody.email)) {
+  throw new ApiError(
+    httpStatus.BAD_REQUEST,
+    'Email already taken'
+  );
+}
+
+// Check duplicate mobile number
+const existingMobile = await User.findOne({
+  mobileNumber: userBody.mobileNumber,
+});
+
+if (existingMobile) {
+  throw new ApiError(
+    httpStatus.BAD_REQUEST,
+    'Mobile number already registered'
+  );
+}
   // =========================
   // STAFF ROLES
   // =========================
@@ -560,31 +582,6 @@ const createUser = async (userBody, loggedInUser) => {
     return createdUser;
   }
 
-  // // =========================
-  // // ROLE PREFIX
-  // // =========================
-
-  // let prefix;
-
-  // if (userBody.role === 'manufacture') {
-  //   prefix = 'MAN';
-  // } else if (userBody.role === 'weaverManufacture') {
-  //   prefix = 'WVM';
-  // } else if (userBody.role === 'wholesaler') {
-  //   prefix = 'WHO';
-  // } else if (userBody.role === 'retailer') {
-  //   prefix = 'RET';
-  // } else if (userBody.role === 'channelPartner') {
-  //   prefix = 'CP';
-  // } else {
-  //   throw new ApiError(
-  //     httpStatus.BAD_REQUEST,
-  //     'Invalid user role'
-  //   );
-  // }
-// =========================
-// ROLE PREFIX
-// =========================
 
 let prefix = null;
 
@@ -753,21 +750,64 @@ if (prefix) {
 
     return createdUser[0];
 
-  } catch (error) {
+  // } catch (error) {
 
-    // Rollback transaction
-    if (
-      isReplicaSet &&
-      session.inTransaction()
-    ) {
-      await session.abortTransaction();
+  //   // Rollback transaction
+  //   if (
+  //     isReplicaSet &&
+  //     session.inTransaction()
+  //   ) {
+  //     await session.abortTransaction();
+  //   }
+
+  //   throw error;
+
+  // } finally {
+  //   await session.endSession();
+  // }
+  }
+  catch (error) {
+
+  // Rollback transaction
+  if (
+    isReplicaSet &&
+    session.inTransaction()
+  ) {
+    await session.abortTransaction();
+  }
+
+  // Handle MongoDB duplicate key errors
+  if (error.code === 11000) {
+
+    const duplicateField = Object.keys(
+      error.keyPattern || error.keyValue || {}
+    )[0];
+
+    if (duplicateField === 'mobileNumber') {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Mobile number already registered'
+      );
     }
 
-    throw error;
+    if (duplicateField === 'email') {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Email already registered'
+      );
+    }
 
-  } finally {
-    await session.endSession();
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `${duplicateField || 'Field'} already exists`
+    );
   }
+
+  throw error;
+
+} finally {
+  await session.endSession();
+}
 };
 
 
