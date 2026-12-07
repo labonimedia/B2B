@@ -137,7 +137,7 @@ const createSalesRegistration = async (body, loggedInUser) => {
       discountValue,
       discountAmount,
       discountedAmount,
-
+      promoCode,
       discountMaxUses,
       discountUsedCount: 0,
 
