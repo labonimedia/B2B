@@ -193,6 +193,9 @@ const weaverCashBankBookMasterRoute = require('./weaver/book.cash.bank.book.mast
 const weaverFormulaMasterRoute = require('./weaver/book.weaver.formula.master.route');
 const weaverJobworkProcessMasterRoute = require('./weaver/jobwork.process.master.route');
 const salesAdminDashboardRoute = require('./type2.routes/salesAdminDashboard.route');
+const autoPayRoute = require('./autoPay.route');
+const autoPayWebhookRoute = require('./autoPayWebhook.route');
+const autoPaySubscriptionRoute = require('./autoPaySubscription.route');
 
 const router = express.Router();
 
@@ -807,15 +810,15 @@ const defaultRoutes = [
   },
   {
     path: '/referral-code-master',
-    route: referralCodeMasterRoute
+    route: referralCodeMasterRoute,
   },
   {
     path: '/referral-code-used',
-    route: referralCodeUsedRoute
+    route: referralCodeUsedRoute,
   },
   {
     path: '/sales-registrations',
-    route: salesRegistrationRoute
+    route: salesRegistrationRoute,
   },
   // weaver routes path
   {
@@ -894,25 +897,37 @@ const defaultRoutes = [
   //book master
   {
     path: '/weaver-sales-purchase-book-master',
-    route:  weaverSalesPurchaseBookMasterRoute,
+    route: weaverSalesPurchaseBookMasterRoute,
   },
   {
     path: '/weaver-cash-bank-book-master',
-    route:  weaverCashBankBookMasterRoute,
+    route: weaverCashBankBookMasterRoute,
   },
   {
     path: '/weaver-formula-master',
-    route:  weaverFormulaMasterRoute,
+    route: weaverFormulaMasterRoute,
   },
   // jobwork process master
   {
     path: '/weaver-jobwork-process-master',
-    route:  weaverJobworkProcessMasterRoute,
+    route: weaverJobworkProcessMasterRoute,
   },
   //
   {
     path: '/sales-admin/dashboard',
     route: salesAdminDashboardRoute,
+  },
+  {
+    path: '/auto-pay/webhook',
+    route: autoPayWebhookRoute,
+  },
+  {
+    path: '/auto-pay',
+    route: autoPayRoute,
+  },
+  {
+    path: '/auto-pay-subscriptions',
+    route: autoPaySubscriptionRoute,
   },
 ];
 

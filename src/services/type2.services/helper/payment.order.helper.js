@@ -1,160 +1,3 @@
-// const httpStatus = require('http-status');
-// const razorpay = require('../../../config/razorpay');
-// const ApiError = require('../../../utils/ApiError');
-// const { addPaymentHistory } = require('./payment.audit.helper');
-// const { Payment, SubscriptionPlan, User } = require('../../../models');
-
-// /**
-//  * Create Razorpay Order
-//  * @param {Object} body
-//  * @param {Object} loggedInUser
-//  * @returns {Promise<Object>}
-//  */
-
-// const createRazorpayOrder = async (body, loggedInUser) => {
-//   const { subscriptionId } = body;
-
-//   /*
-//   |--------------------------------------------------------------------------
-//   | Find Subscription
-//   |--------------------------------------------------------------------------
-//   */
-
-//   const subscription = await SubscriptionPlan.findById(subscriptionId);
-
-//   if (!subscription) {
-//     throw new ApiError(
-//       httpStatus.NOT_FOUND,
-//       'Subscription plan not found'
-//     );
-//   }
-
-//   if (subscription.isDeleted || subscription.status !== 'active') {
-//     throw new ApiError(
-//       httpStatus.BAD_REQUEST,
-//       'Subscription plan is inactive'
-//     );
-//   }
-
-//   /*
-//   |--------------------------------------------------------------------------
-//   | Find User
-//   |--------------------------------------------------------------------------
-//   */
-
-//   const user = await User.findById(loggedInUser._id);
-
-//   if (!user) {
-//     throw new ApiError(
-//       httpStatus.NOT_FOUND,
-//       'User not found'
-//     );
-//   }
-
-//   /*
-//   |--------------------------------------------------------------------------
-//   | Validate Amount
-//   |--------------------------------------------------------------------------
-//   */
-
-//   const payableAmount = subscription.finalAmount;
-
-//   if (payableAmount < 1) {
-//     throw new ApiError(
-//       httpStatus.BAD_REQUEST,
-//       'Minimum payable amount should be ₹1'
-//     );
-//   }
-
-//   /*
-//   |--------------------------------------------------------------------------
-//   | Create Razorpay Order
-//   |--------------------------------------------------------------------------
-//   */
-
-//   const receipt = `SUB_${Date.now()}`;
-
-//   const razorpayOrder = await razorpay.orders.create({
-//     amount: payableAmount * 100,
-//     currency: subscription.currency,
-//     receipt,
-//   });
-
-//   /*
-//   |--------------------------------------------------------------------------
-//   | Save Payment
-//   |--------------------------------------------------------------------------
-//   */
-
-//   const payment = new Payment({
-//     userId: user._id,
-//     userEmail: user.email,
-
-//     subscriptionId: subscription._id,
-
-//     planName: subscription.planName,
-//     planCode: subscription.planCode,
-
-//     validity: subscription.validity,
-//     validityType: subscription.validityType,
-
-//     amount: subscription.amount,
-
-//     discount: subscription.discountValue,
-
-//     payableAmount,
-
-//     currency: subscription.currency,
-
-//     razorpayOrderId: razorpayOrder.id,
-
-//     receipt,
-
-//     status: 'created',
-//   });
-
-//   /*
-//   |--------------------------------------------------------------------------
-//   | Payment History
-//   |--------------------------------------------------------------------------
-//   */
-
-//   addPaymentHistory(
-//     payment,
-//     'order.created',
-//     'created',
-//     'Razorpay order created successfully',
-//     {
-//       orderId: razorpayOrder.id,
-//       receipt,
-//       amount: payableAmount,
-//       currency: subscription.currency,
-//     }
-//   );
-
-//   await payment.save();
-
-//   /*
-//   |--------------------------------------------------------------------------
-//   | Response
-//   |--------------------------------------------------------------------------
-//   */
-
-//   return {
-//     paymentId: payment._id,
-//     subscriptionId: subscription._id,
-//     planName: subscription.planName,
-//     amount: payableAmount,
-//     currency: subscription.currency,
-//     razorpayOrderId: razorpayOrder.id,
-//     receipt,
-//   };
-// };
-
-// module.exports = {
-//   createRazorpayOrder,
-// };
-
 const httpStatus = require('http-status');
 const razorpay = require('../../../config/razorpay');
 const ApiError = require('../../../utils/ApiError');
@@ -169,32 +12,61 @@ const {
 const { addPaymentHistory } = require('./payment.audit.helper');
 
 const roundMoney = (value) =>
-  Math.round((value + Number.EPSILON) * 100) / 100;
+  Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
 const createRazorpayOrder = async (body, loggedInUser) => {
   const { subscriptionId, salesRegistrationId } = body;
 
-  const subscription = await SubscriptionPlan.findById(subscriptionId);
+  const subscription = await SubscriptionPlan.findOne({
+    _id: subscriptionId,
+    isDeleted: false,
+    status: 'active',
+  });
 
-  if (!subscription || subscription.isDeleted || subscription.status !== 'active') {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Active subscription plan not found');
+  if (!subscription) {
+    throw new ApiError(
+      httpStatus.NOT_FOUND,
+      'Active subscription plan not found'
+    );
   }
 
   const user = await User.findById(loggedInUser._id);
 
   if (!user) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
+    throw new ApiError(
+      httpStatus.NOT_FOUND,
+      'User not found'
+    );
   }
 
-  const originalAmount = roundMoney(subscription.finalAmount);
+  // Sales Registration stores SubscriptionPlan.amount.
+  const planOriginalAmount = roundMoney(
+    subscription.amount
+  );
 
-  let payableAmount = originalAmount;
+  // Actual payable plan price before salesperson discount.
+  const pricingAmount = roundMoney(
+    subscription.finalAmount
+  );
+
+  if (
+    !Number.isFinite(planOriginalAmount) ||
+    planOriginalAmount <= 0 ||
+    !Number.isFinite(pricingAmount) ||
+    pricingAmount <= 0
+  ) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Invalid subscription plan amount'
+    );
+  }
+
+  let payableAmount = pricingAmount;
   let discountAmount = 0;
   let discountValue = 0;
   let discountType = null;
   let salesRegistration = null;
 
-  // Apply salesman discount only when explicitly linked
   if (salesRegistrationId) {
     salesRegistration = await SalesRegistration.findOne({
       _id: salesRegistrationId,
@@ -203,7 +75,15 @@ const createRazorpayOrder = async (body, loggedInUser) => {
       isDeleted: false,
       status: 'active',
       $expr: {
-        $lt: ['$discountUsedCount', '$discountMaxUses'],
+        $lt: [
+          {
+            $add: [
+              '$discountUsedCount',
+              '$discountReservedCount',
+            ],
+          },
+          '$discountMaxUses',
+        ],
       },
     });
 
@@ -214,22 +94,51 @@ const createRazorpayOrder = async (body, loggedInUser) => {
       );
     }
 
-    discountType = salesRegistration.discountType;
-    discountValue = salesRegistration.discountValue;
-    discountAmount = salesRegistration.discountAmount;
-    payableAmount = salesRegistration.discountedAmount;
-
-    // Do not silently accept a stale or modified price snapshot.
-    if (salesRegistration.originalAmount !== originalAmount) {
+    // Correct comparison: SalesRegistration.originalAmount
+    // stores SubscriptionPlan.amount, not finalAmount.
+    if (
+      roundMoney(salesRegistration.originalAmount) !==
+      planOriginalAmount
+    ) {
       throw new ApiError(
         httpStatus.CONFLICT,
         'Subscription price has changed. Please refresh the registration.'
       );
     }
+
+    discountType = salesRegistration.discountType;
+    discountValue = Number(salesRegistration.discountValue);
+
+    // Recalculate from current plan pricing rather than blindly
+    // trusting the stored discountedAmount.
+    if (discountType === 'percentage') {
+      discountAmount = roundMoney(
+        (pricingAmount * discountValue) / 100
+      );
+    } else if (discountType === 'fixed') {
+      discountAmount = roundMoney(discountValue);
+    } else {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Invalid salesperson discount type'
+      );
+    }
+
+    discountAmount = Math.min(
+      Math.max(discountAmount, 0),
+      pricingAmount
+    );
+
+    payableAmount = roundMoney(
+      pricingAmount - discountAmount
+    );
   }
 
   if (payableAmount < 1) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Minimum payable amount should be ₹1');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Minimum payable amount should be ₹1'
+    );
   }
 
   const receipt = `SUB_${Date.now()}`;
@@ -252,7 +161,10 @@ const createRazorpayOrder = async (body, loggedInUser) => {
     validity: subscription.validity,
     validityType: subscription.validityType,
 
-    amount: originalAmount,
+    // The Payment amount is the plan's payable price before
+    // salesperson discount, not SubscriptionPlan.amount.
+    amount: pricingAmount,
+
     discount: discountAmount,
     payableAmount,
 
@@ -280,7 +192,8 @@ const createRazorpayOrder = async (body, loggedInUser) => {
       orderId: razorpayOrder.id,
       receipt,
       amount: payableAmount,
-      originalAmount,
+      originalAmount: pricingAmount,
+      planOriginalAmount,
       discountAmount,
       salesRegistrationId: salesRegistration?._id || null,
     }
@@ -293,7 +206,9 @@ const createRazorpayOrder = async (body, loggedInUser) => {
     subscriptionId: subscription._id,
     planName: subscription.planName,
 
-    originalAmount,
+    originalAmount: pricingAmount,
+    planOriginalAmount,
+
     discountType,
     discountValue,
     discountAmount,
@@ -304,7 +219,12 @@ const createRazorpayOrder = async (body, loggedInUser) => {
     receipt,
 
     discountRemainingUses: salesRegistration
-      ? salesRegistration.discountMaxUses - salesRegistration.discountUsedCount
+      ? Math.max(
+          salesRegistration.discountMaxUses -
+            salesRegistration.discountUsedCount -
+            salesRegistration.discountReservedCount,
+          0
+        )
       : 0,
   };
 };

@@ -26,8 +26,34 @@ if (config.env !== 'test') {
 app.use(helmet());
 
 // parse json request body
-app.use(express.json());
+// app.use(express.json());
+// app.use(
+//   express.json({
+//     verify: (req, res, buf) => {
+//       // Preserve the original body for Razorpay webhook signature verification
+//       // if (req.originalUrl.includes('/webhook')) {
+//       //   req.rawBody = Buffer.from(buf);
+//       // }
+//       if (req.originalUrl.startsWith('/v1/auto-pay/webhook')) {
+//   req.rawBody = Buffer.from(buf);
+// }
+//     },
+//   })
+// );
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      const requestPath = req.originalUrl.split('?')[0];
 
+      if (
+        requestPath === '/v1/auto-pay/webhook' ||
+        requestPath === '/v1/auto-pay/webhook/'
+      ) {
+        req.rawBody = Buffer.from(buf);
+      }
+    },
+  })
+);
 // parse urlencoded request body
 app.use(express.urlencoded({ extended: true }));
 
