@@ -1,4 +1,6 @@
 
+
+
 const httpStatus = require('http-status');
 
 const {
@@ -11,13 +13,36 @@ const ApiError = require('../../utils/ApiError');
 const userService = require('../user.service');
 
 const roundMoney = (value) =>
-  Math.round((value + Number.EPSILON) * 100) / 100;
+  Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
 /**
- * Create customer with salesman discount and promo code
+ * Calculate discount from the plan's payable amount.
+ */
+const calculateDiscount = (amount, discountType, discountValue) => {
+  const discountAmount = roundMoney(
+    discountType === 'percentage'
+      ? (amount * discountValue) / 100
+      : discountValue
+  );
+
+  return {
+    discountAmount,
+    discountedAmount: roundMoney(amount - discountAmount),
+  };
+};
+
+/**
+ * Create customer with salesperson discount and promo code.
+ *
+ * discountMaxUses:
+ * Maximum number of customers who can redeem this offer.
+ *
+ * discountDurationCycles:
+ * Number of successful recurring billing cycles for which
+ * the customer receives the discount.
  */
 const createSalesRegistration = async (body, loggedInUser) => {
-  if (!['sales', 'superadmin'].includes(loggedInUser.role)) {
+  if (!loggedInUser || !['sales', 'superadmin'].includes(loggedInUser.role)) {
     throw new ApiError(
       httpStatus.FORBIDDEN,
       'Only sales or superadmin can register customers'
@@ -30,10 +55,10 @@ const createSalesRegistration = async (body, loggedInUser) => {
     discountType,
     discountValue,
     discountMaxUses,
+    discountDurationCycles = 1,
     remarks,
   } = body;
 
-  // Explicitly declare and normalize promoCode
   const promoCode = body.promoCode
     ? String(body.promoCode).trim().toUpperCase()
     : '';
@@ -45,7 +70,6 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  // Validate customer role
   const allowedRoles = [
     'manufacture',
     'wholesaler',
@@ -67,9 +91,8 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  const email = customer.email.toLowerCase().trim();
+  const email = String(customer.email).trim().toLowerCase();
 
-  // Check duplicate customer email
   const existingUser = await User.findOne({ email });
 
   if (existingUser) {
@@ -79,7 +102,6 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  // Find active subscription plan
   const plan = await SubscriptionPlan.findOne({
     _id: subscriptionId,
     status: 'active',
@@ -93,16 +115,24 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  const originalAmount = roundMoney(Number(plan.finalAmount));
+  // Keep the original plan amount consistent with AutoPay offer validation.
+  const originalAmount = roundMoney(Number(plan.amount));
 
-  if (!Number.isFinite(originalAmount) || originalAmount < 1) {
+  // Sales discount is calculated on the plan's actual payable amount.
+  const pricingAmount = roundMoney(Number(plan.finalAmount));
+
+  if (
+    !Number.isFinite(originalAmount) ||
+    originalAmount <= 0 ||
+    !Number.isFinite(pricingAmount) ||
+    pricingAmount <= 0
+  ) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      'Invalid subscription amount'
+      'Invalid subscription plan amount'
     );
   }
 
-  // Validate discount type
   if (!['percentage', 'fixed'].includes(discountType)) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -110,10 +140,11 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  // Validate discount value
+  const validDiscountValue = Number(discountValue);
+
   if (
-    !Number.isFinite(Number(discountValue)) ||
-    Number(discountValue) < 0
+    !Number.isFinite(validDiscountValue) ||
+    validDiscountValue < 0
   ) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -121,9 +152,6 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  const validDiscountValue = Number(discountValue);
-
-  // Maximum 30% discount
   if (
     discountType === 'percentage' &&
     validDiscountValue > 30
@@ -136,7 +164,8 @@ const createSalesRegistration = async (body, loggedInUser) => {
 
   if (
     discountType === 'fixed' &&
-    validDiscountValue >= originalAmount
+    validDiscountValue >= pricingAmount &&
+    validDiscountValue !== 0
   ) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -144,7 +173,6 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  // Validate maximum discount uses
   const validDiscountMaxUses = Number(discountMaxUses);
 
   if (
@@ -158,15 +186,26 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  // Calculate discount
-  const discountAmount = roundMoney(
-    discountType === 'percentage'
-      ? (originalAmount * validDiscountValue) / 100
-      : validDiscountValue
-  );
+  const validDiscountDurationCycles = Number(discountDurationCycles);
 
-  const discountedAmount = roundMoney(
-    originalAmount - discountAmount
+  if (
+    !Number.isInteger(validDiscountDurationCycles) ||
+    validDiscountDurationCycles < 1 ||
+    validDiscountDurationCycles > 120
+  ) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Discount duration must be between 1 and 120 billing cycles'
+    );
+  }
+
+  const {
+    discountAmount,
+    discountedAmount,
+  } = calculateDiscount(
+    pricingAmount,
+    discountType,
+    validDiscountValue
   );
 
   if (discountedAmount < 1) {
@@ -176,7 +215,7 @@ const createSalesRegistration = async (body, loggedInUser) => {
     );
   }
 
-  // Create customer using existing user service
+  // Create customer using the existing user service.
   const createdUser = await userService.createUser(
     {
       ...customer,
@@ -185,48 +224,49 @@ const createSalesRegistration = async (body, loggedInUser) => {
     loggedInUser
   );
 
-  // Create sales registration
-  try {
-    const registration = await SalesRegistration.create({
-      salesmanId: loggedInUser._id,
-      salesmanEmail: loggedInUser.email,
+  const registration = await SalesRegistration.create({
+    salesmanId: loggedInUser._id,
+    salesmanEmail: loggedInUser.email,
 
-      customerId: createdUser._id,
-      customerName: createdUser.fullName,
-      companyName: createdUser.companyName || '',
-      customerEmail: createdUser.email,
-      customerMobile: createdUser.mobileNumber,
-      customerRole: createdUser.role,
+    customerId: createdUser._id,
+    customerName: createdUser.fullName,
+    companyName: createdUser.companyName || '',
+    customerEmail: createdUser.email,
+    customerMobile: createdUser.mobileNumber,
+    customerRole: createdUser.role,
 
-      subscriptionId: plan._id,
-      planName: plan.planName,
-      planCode: plan.planCode,
+    subscriptionId: plan._id,
+    planName: plan.planName,
+    planCode: plan.planCode,
 
-      originalAmount,
-      discountType,
-      discountValue: validDiscountValue,
-      discountAmount,
-      discountedAmount,
+    // This value is used for matching the assigned plan in AutoPay.
+    originalAmount,
 
-      // Save promo code
-      promoCode: promoCode,
+    discountType,
+    discountValue: validDiscountValue,
+    discountAmount,
+    discountedAmount,
 
-      discountMaxUses: validDiscountMaxUses,
-      discountUsedCount: 0,
+    promoCode,
 
-      totalPaid: 0,
-      status: 'active',
-      remarks: remarks || '',
-    });
+    discountMaxUses: validDiscountMaxUses,
+    discountUsedCount: 0,
+    discountReservedCount: 0,
 
-    return registration;
-  } catch (error) {
-    throw error;
-  }
+    // Number of successful discounted billing cycles.
+    discountDurationCycles: validDiscountDurationCycles,
+    discountCyclesConsumed: 0,
+
+    totalPaid: 0,
+    status: 'active',
+    remarks: remarks || '',
+  });
+
+  return registration;
 };
 
 /**
- * Get salesman-wise customers
+ * Get salesman-wise customers.
  */
 const getSalesRegistrations = async (loggedInUser, options = {}) => {
   const filter = {
@@ -255,34 +295,36 @@ const getSalesRegistrations = async (loggedInUser, options = {}) => {
   }
 
   if (options.search) {
+    const search = String(options.search).trim();
+
     filter.$or = [
       {
         customerName: {
-          $regex: options.search,
+          $regex: search,
           $options: 'i',
         },
       },
       {
         companyName: {
-          $regex: options.search,
+          $regex: search,
           $options: 'i',
         },
       },
       {
         customerEmail: {
-          $regex: options.search,
+          $regex: search,
           $options: 'i',
         },
       },
       {
         customerMobile: {
-          $regex: options.search,
+          $regex: search,
           $options: 'i',
         },
       },
       {
         promoCode: {
-          $regex: options.search,
+          $regex: search,
           $options: 'i',
         },
       },
@@ -297,7 +339,7 @@ const getSalesRegistrations = async (loggedInUser, options = {}) => {
 };
 
 /**
- * Salesman / Super Admin dashboard
+ * Salesman / Superadmin dashboard.
  */
 const getSalesDashboard = async (loggedInUser) => {
   const match = {
@@ -354,7 +396,7 @@ const getSalesDashboard = async (loggedInUser) => {
 };
 
 /**
- * Get customer's salesman registration and assigned plan
+ * Get customer's salesperson registration and assigned plan.
  */
 const getMySalesOffer = async (customerId) => {
   const registration = await SalesRegistration.findOne({
@@ -377,12 +419,22 @@ const getMySalesOffer = async (customerId) => {
     );
   }
 
-  const originalAmount = Number(
-    subscription.finalAmount
+  // Must match the value stored during Sales Registration.
+  const originalAmount = roundMoney(
+    Number(subscription.amount)
+  );
+
+  // Discount is calculated on the actual plan payable amount.
+  const pricingAmount = roundMoney(
+    Number(subscription.finalAmount)
   );
 
   const discountUsedCount = Number(
     registration.discountUsedCount || 0
+  );
+
+  const discountReservedCount = Number(
+    registration.discountReservedCount || 0
   );
 
   const discountMaxUses = Number(
@@ -390,34 +442,35 @@ const getMySalesOffer = async (customerId) => {
   );
 
   const remainingUses = Math.max(
-    discountMaxUses - discountUsedCount,
+    discountMaxUses - discountUsedCount - discountReservedCount,
     0
   );
 
-  const discountAvailable = remainingUses > 0;
+  const discountAvailable =
+    remainingUses > 0 &&
+    registration.status === 'active' &&
+    !registration.isDeleted;
 
   let discountAmount = 0;
 
   if (discountAvailable) {
     if (registration.discountType === 'percentage') {
       discountAmount =
-        (originalAmount * registration.discountValue) / 100;
+        (pricingAmount * registration.discountValue) / 100;
     } else if (registration.discountType === 'fixed') {
-      discountAmount = Number(
-        registration.discountValue
-      );
+      discountAmount = Number(registration.discountValue);
     }
   }
 
   discountAmount = roundMoney(
     Math.min(
       Math.max(discountAmount, 0),
-      originalAmount
+      pricingAmount
     )
   );
 
   const payableAmount = roundMoney(
-    Math.max(originalAmount - discountAmount, 0)
+    Math.max(pricingAmount - discountAmount, 0)
   );
 
   return {
@@ -427,14 +480,18 @@ const getMySalesOffer = async (customerId) => {
       customerId: registration.customerId,
       customerEmail: registration.customerEmail,
 
-      // Return promo code
       promoCode: registration.promoCode || '',
 
       discountType: registration.discountType,
       discountValue: registration.discountValue,
+      discountDurationCycles: registration.discountDurationCycles,
+
       discountMaxUses,
       discountUsedCount,
+      discountReservedCount,
       remainingUses,
+
+      discountCyclesConsumed: registration.discountCyclesConsumed,
       status: registration.status,
     },
 
@@ -442,12 +499,14 @@ const getMySalesOffer = async (customerId) => {
 
     pricing: {
       originalAmount,
+      pricingAmount,
       discountType: registration.discountType,
       discountValue: registration.discountValue,
       discountAmount,
       payableAmount,
       discountAvailable,
       remainingUses,
+      discountDurationCycles: registration.discountDurationCycles,
     },
   };
 };

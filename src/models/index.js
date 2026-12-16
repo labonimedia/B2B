@@ -92,7 +92,7 @@ module.exports.SizeSet = require('./size.sets.model');
 module.exports.LayerCompression = require('./layer.compression.model');
 module.exports.WaistBand = require('./waistband.model');
 module.exports.ReturnOrder = require('./return.order.model');
-module.exports.Subscription = require('./subscription.model');
+//module.exports.Subscription = require('./subscription.model');
 // module.exports.SubscriptionPlan = require('./subcription.plan.model');
 module.exports.ProductType2 = require('./type2.models/product.model');
 module.exports.CartType2 = require('./type2.models/cart.model');
@@ -188,7 +188,10 @@ module.exports.DyeingDesign = require('./dyeingDesign.model');
 module.exports.SurfaceEmbellishment = require('./surfaceEmbellishment.model');
 module.exports.PatchworkDesign = require('./patchWorkDesign.model');
 module.exports.Payment = require('./payment.model');
+//
+
 module.exports.SubscriptionPlan = require('./type2.models/subcription.plan.model');
+//
 module.exports.ReferralCodeMaster = require('./type2.models/referralCodeMaster.model');
 module.exports.ReferralCodeUsed = require('./type2.models/referralCodeUsed.model');
 //
@@ -224,10 +227,8 @@ module.exports.WeaverCashBankBookMaster = require('./weaver/book.cash.bank.book.
 module.exports.WeaverFormulaMaster = require('./weaver/book.formula.master.model');
 // jobwork master
 module.exports.WeaverJobworkProcessMaster = require('./weaver/jobwork.process.master.model');  
-
-
-
-
-
+//
+exports.AutoPaySubscription = require('./autopaySubscription.model');
+exports.AutoPayTransaction = require('./autopayTransaction.model');
 
 

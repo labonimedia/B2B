@@ -1,9 +1,12 @@
+
 const mongoose = require('mongoose');
 const { paginate, toJSON } = require('../plugins');
 
 const salesRegistrationSchema = new mongoose.Schema(
   {
-    // Salesman details
+    // ==========================================
+    // SALESMAN DETAILS
+    // ==========================================
     salesmanId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -18,7 +21,9 @@ const salesRegistrationSchema = new mongoose.Schema(
       trim: true,
     },
 
-    // Customer details
+    // ==========================================
+    // CUSTOMER DETAILS
+    // ==========================================
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -35,6 +40,7 @@ const salesRegistrationSchema = new mongoose.Schema(
     companyName: {
       type: String,
       default: '',
+      trim: true,
     },
 
     customerEmail: {
@@ -47,40 +53,59 @@ const salesRegistrationSchema = new mongoose.Schema(
     customerMobile: {
       type: String,
       required: true,
+      trim: true,
     },
+
     promoCode: {
       type: String,
+      trim: true,
+      uppercase: true,
+      default: null,
     },
+
     customerRole: {
       type: String,
-      enum: ['manufacture', 'wholesaler', 'retailer', 'channelPartner'],
+      enum: [
+        'manufacture',
+        'wholesaler',
+        'retailer',
+        'channelPartner',
+      ],
       required: true,
     },
 
-    // Subscription details
+    // ==========================================
+    // SUBSCRIPTION PLAN DETAILS
+    // ==========================================
     subscriptionId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'SubscriptionPlan',
       required: true,
+      index: true,
     },
 
     planName: {
       type: String,
       required: true,
+      trim: true,
     },
 
     planCode: {
       type: String,
       required: true,
+      trim: true,
     },
 
+    // Must match SubscriptionPlan.amount
     originalAmount: {
       type: Number,
       required: true,
       min: 0,
     },
 
-    // Discount details
+    // ==========================================
+    // DISCOUNT DETAILS
+    // ==========================================
     discountType: {
       type: String,
       enum: ['percentage', 'fixed'],
@@ -105,19 +130,73 @@ const salesRegistrationSchema = new mongoose.Schema(
       min: 1,
     },
 
-    // Number of successful payments eligible for discount
+    // ==========================================
+    // OFFER CAPACITY
+    // ==========================================
+    // Maximum customers allowed to use this offer
     discountMaxUses: {
       type: Number,
       required: true,
       min: 1,
+      validate: {
+        validator: Number.isInteger,
+        message: 'discountMaxUses must be a whole number',
+      },
     },
 
+    // Successfully redeemed offers
     discountUsedCount: {
       type: Number,
       default: 0,
       min: 0,
+      validate: {
+        validator: Number.isInteger,
+        message: 'discountUsedCount must be a whole number',
+      },
     },
 
+    // Offers reserved by pending AutoPay subscriptions
+    discountReservedCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+      validate: {
+        validator: Number.isInteger,
+        message: 'discountReservedCount must be a whole number',
+      },
+    },
+
+    // ==========================================
+    // AUTOPAY DISCOUNT DURATION
+    // ==========================================
+    // Example: 3 = discount for first 3
+    // successfully paid recurring billing cycles.
+    discountDurationCycles: {
+      type: Number,
+      required: true,
+      default: 1,
+      min: 1,
+      max: 120,
+      validate: {
+        validator: Number.isInteger,
+        message: 'discountDurationCycles must be a whole number',
+      },
+    },
+
+    // Successfully paid discounted billing cycles
+    discountCyclesConsumed: {
+      type: Number,
+      default: 0,
+      min: 0,
+      validate: {
+        validator: Number.isInteger,
+        message: 'discountCyclesConsumed must be a whole number',
+      },
+    },
+
+    // ==========================================
+    // DISCOUNT VALIDITY
+    // ==========================================
     discountStartDate: {
       type: Date,
       default: Date.now,
@@ -128,15 +207,26 @@ const salesRegistrationSchema = new mongoose.Schema(
       default: null,
     },
 
-    // Registration/payment summary
+    // ==========================================
+    // PAYMENT SUMMARY
+    // ==========================================
     totalPaid: {
       type: Number,
       default: 0,
+      min: 0,
     },
 
+    // ==========================================
+    // REGISTRATION STATUS
+    // ==========================================
     status: {
       type: String,
-      enum: ['active', 'completed', 'expired', 'cancelled'],
+      enum: [
+        'active',
+        'completed',
+        'expired',
+        'cancelled',
+      ],
       default: 'active',
       index: true,
     },
@@ -150,11 +240,7 @@ const salesRegistrationSchema = new mongoose.Schema(
     isDeleted: {
       type: Boolean,
       default: false,
-    },
-    discountReservedCount: {
-      type: Number,
-      default: 0,
-      min: 0,
+      index: true,
     },
   },
   {
@@ -162,21 +248,40 @@ const salesRegistrationSchema = new mongoose.Schema(
   }
 );
 
-// Salesman-wise records
+// ==========================================
+// INDEXES
+// ==========================================
+
+// Salesman-wise lookup
 salesRegistrationSchema.index({
   salesmanId: 1,
   createdAt: -1,
 });
 
-// Customer-wise records
+// Customer-wise lookup
 salesRegistrationSchema.index({
   customerId: 1,
   createdAt: -1,
 });
 
-// Plan-wise records
+// Plan-wise lookup
 salesRegistrationSchema.index({
   subscriptionId: 1,
+});
+
+// Customer + plan lookup
+salesRegistrationSchema.index({
+  customerId: 1,
+  subscriptionId: 1,
+  status: 1,
+  isDeleted: 1,
+});
+
+// Promo code lookup
+salesRegistrationSchema.index({
+  promoCode: 1,
+  status: 1,
+  isDeleted: 1,
 });
 
 // Search support
@@ -186,9 +291,89 @@ salesRegistrationSchema.index({
   companyName: 'text',
 });
 
+// ==========================================
+// VALIDATION
+// ==========================================
+
+salesRegistrationSchema.pre('validate', function (next) {
+  if (
+    this.discountType === 'percentage' &&
+    this.discountValue > 100
+  ) {
+    this.invalidate(
+      'discountValue',
+      'Percentage discount cannot exceed 100'
+    );
+  }
+
+  if (this.discountAmount > this.originalAmount) {
+    this.invalidate(
+      'discountAmount',
+      'Discount amount cannot exceed original amount'
+    );
+  }
+
+  if (this.discountedAmount > this.originalAmount) {
+    this.invalidate(
+      'discountedAmount',
+      'Discounted amount cannot exceed original amount'
+    );
+  }
+
+  if (
+    this.discountCyclesConsumed >
+    this.discountDurationCycles
+  ) {
+    this.invalidate(
+      'discountCyclesConsumed',
+      'Consumed discount cycles cannot exceed discount duration'
+    );
+  }
+
+  if (this.discountUsedCount > this.discountMaxUses) {
+    this.invalidate(
+      'discountUsedCount',
+      'Used offers cannot exceed maximum uses'
+    );
+  }
+
+  if (
+    this.discountUsedCount + this.discountReservedCount >
+    this.discountMaxUses
+  ) {
+    this.invalidate(
+      'discountReservedCount',
+      'Used and reserved offers cannot exceed maximum uses'
+    );
+  }
+
+  if (
+    this.discountEndDate &&
+    this.discountStartDate &&
+    this.discountEndDate < this.discountStartDate
+  ) {
+    this.invalidate(
+      'discountEndDate',
+      'Discount end date cannot be before start date'
+    );
+  }
+
+  next();
+});
+
+// ==========================================
+// PLUGINS
+// ==========================================
+
 salesRegistrationSchema.plugin(toJSON);
 salesRegistrationSchema.plugin(paginate);
 
-const SalesRegistration = mongoose.model('SalesRegistration', salesRegistrationSchema);
+// ==========================================
+// MODEL
+// ==========================================
+
+const SalesRegistration =
+  mongoose.models.SalesRegistration ||
+  mongoose.model('SalesRegistration', salesRegistrationSchema);
 
 module.exports = SalesRegistration;
