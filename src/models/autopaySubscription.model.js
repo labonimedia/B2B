@@ -202,13 +202,17 @@ const autopaySubscriptionSchema = new mongoose.Schema(
       index: true,
     },
 
-    // Razorpay ₹1 trial order details
+    // // Razorpay ₹1 trial order details
+    // trialOrderId: {
+    //   type: String,
+    //   trim: true,
+    //   default: null,
+    // },
     trialOrderId: {
       type: String,
       trim: true,
-      default: null,
+      default: undefined,
     },
-
     trialOrderReceipt: {
       type: String,
       trim: true,
@@ -795,6 +799,15 @@ autopaySubscriptionSchema.index({
   updatedAt: -1,
 });
 
+autopaySubscriptionSchema.index(
+  { trialOrderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      trialOrderId: { $type: 'string' },
+    },
+  }
+);
 // ==========================================
 // PLUGINS
 // ==========================================
