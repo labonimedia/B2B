@@ -86,6 +86,15 @@ const cancelAutoPaySubscription = catchAsync(async (req, res) => {
   });
 });
 
+// GET /v1/auto-pay/trial-eligibility
+const getTrialEligibility = catchAsync(async (req, res) => {
+  const result = await autoPayService.getTrialEligibility(req.user);
+  return res.status(httpStatus.OK).json({
+    success: true,
+    data: result,
+  });
+});
+
 // ============================================================
 // EXPORTS
 // ============================================================
@@ -95,4 +104,5 @@ module.exports = {
   getAutoPaySubscription,
   fetchRazorpaySubscription,
   cancelAutoPaySubscription,
+  getTrialEligibility,
 };

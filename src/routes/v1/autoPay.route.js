@@ -41,4 +41,6 @@ router.get(
   autoPayController.getAutoPaySubscription
 );
 
+router.get('/trial-eligibility', auth, autoPayController.getTrialEligibility);
+
 module.exports = router;
