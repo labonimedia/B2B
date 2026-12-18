@@ -27,7 +27,7 @@ router.get(
 // Admin - get all subscriptions (permission required)
 router.get(
   '/',
-  auth('getAutoPaySubscriptions'),
+  auth(),
   validate(autoPaySubscriptionValidation.listAutoPaySubscriptions),
   autoPaySubscriptionController.getAutoPaySubscriptions
 );

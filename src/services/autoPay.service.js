@@ -1076,175 +1076,6 @@ const createAutoPaySubscription = async (body, loggedInUser) => {
 // AFTER SUCCESSFUL ₹1 TRIAL PAYMENT
 // ==========================================
 
-// const createPaidSubscriptionAfterTrial = async (
-//   autoPaySubscriptionId,
-//   trialPayment
-// ) => {
-//   if (!isValidObjectId(autoPaySubscriptionId)) {
-//     throw new ApiError(
-//       httpStatus.BAD_REQUEST,
-//       'Invalid AutoPay subscription ID'
-//     );
-//   }
-
-//   const subscription = await AutoPaySubscription.findOne({
-//     _id: autoPaySubscriptionId,
-//     isDeleted: false,
-//     isFreeTrial: true,
-//   });
-
-//   if (!subscription) {
-//     throw new ApiError(
-//       httpStatus.NOT_FOUND,
-//       'Free Trial AutoPay subscription not found'
-//     );
-//   }
-
-//   // Idempotency: do not create a second paid subscription.
-//   if (subscription.razorpaySubscriptionId) {
-//     return {
-//       success: true,
-//       alreadyCreated: true,
-//       data: subscription,
-//     };
-//   }
-
-//   if (
-//     subscription.trialPaymentId &&
-//     subscription.trialPaymentId !== trialPayment.id
-//   ) {
-//     throw new ApiError(
-//       httpStatus.CONFLICT,
-//       'A different trial payment is already linked to this subscription'
-//     );
-//   }
-
-//   const paidPlan = await SubscriptionPlan.findOne({
-//     _id: subscription.nextPlanId,
-//     status: 'active',
-//     isDeleted: false,
-//     isFreeTrialPlan: { $ne: true },
-//   });
-
-//   if (!paidPlan) {
-//     throw new ApiError(
-//       httpStatus.BAD_REQUEST,
-//       'Selected paid plan is no longer active'
-//     );
-//   }
-
-//   const paymentTimestamp = Number(
-//     trialPayment.created_at || 0
-//   );
-
-//   const trialStartDate = paymentTimestamp
-//     ? new Date(paymentTimestamp * 1000)
-//     : new Date();
-
-//   const trialEndDate = addValidity(
-//     trialStartDate,
-//     subscription.trialValidity || FREE_TRIAL_VALIDITY,
-//     subscription.trialValidityType || 'days'
-//   );
-
-//   const startAt = Math.ceil(
-//     trialEndDate.getTime() / 1000
-//   );
-
-//   const billingFrequency = getBillingFrequency(
-//     paidPlan.validity,
-//     paidPlan.validityType
-//   );
-
-//   const selectedPlanId =
-//     subscription.razorpayDiscountPlanId ||
-//     subscription.razorpayFullPlanId;
-
-//   if (!selectedPlanId) {
-//     throw new ApiError(
-//       httpStatus.INTERNAL_SERVER_ERROR,
-//       'Paid Razorpay plan ID is missing'
-//     );
-//   }
-
-//   const razorpaySubscription =
-//     await razorpay.subscriptions.create({
-//       plan_id: selectedPlanId,
-//       total_count: subscription.totalBillingCycles || MAX_BILLING_CYCLES,
-//       quantity: 1,
-//       customer_notify: true,
-//       start_at: startAt,
-//       notes: {
-//         autoPaySubscriptionId: subscription._id.toString(),
-//         userId: subscription.userId.toString(),
-//         subscriptionPlanId: paidPlan._id.toString(),
-//         trialPaymentId: trialPayment.id,
-//         isFreeTrial: 'true',
-//         billingStartsAfterTrial: 'true',
-//       },
-//     });
-
-//   if (!razorpaySubscription?.id) {
-//     throw new Error(
-//       'Razorpay did not return a paid subscription ID'
-//     );
-//   }
-
-//   subscription.trialPaymentId = trialPayment.id;
-//   subscription.trialStartDate = trialStartDate;
-//   subscription.trialEndDate = trialEndDate;
-//   subscription.billingStartsAt = trialEndDate;
-//   subscription.nextBillingDate = trialEndDate;
-//   subscription.razorpaySubscriptionId =
-//     razorpaySubscription.id;
-//   subscription.razorpayShortUrl =
-//     razorpaySubscription.short_url || null;
-
-//   subscription.trialStatus = 'active';
-//   subscription.status = 'created';
-//   subscription.mandateStatus = 'created';
-
-//   addHistory(
-//     subscription,
-//     'trial.payment_confirmed',
-//     'success',
-//     '₹1 trial payment confirmed. Seven-day trial started.',
-//     {
-//       trialPaymentId: trialPayment.id,
-//       trialStartDate,
-//       trialEndDate,
-//     }
-//   );
-
-//   addHistory(
-//     subscription,
-//     'subscription.created_after_trial',
-//     'success',
-//     'Paid Razorpay subscription created to begin after the Free Trial.',
-//     {
-//       razorpaySubscriptionId: razorpaySubscription.id,
-//       startAt,
-//       razorpayPlanId: selectedPlanId,
-//     }
-//   );
-
-//   await subscription.save();
-
-//   return {
-//     success: true,
-//     data: subscription,
-//     razorpay: {
-//       subscriptionId: razorpaySubscription.id,
-//       shortUrl: razorpaySubscription.short_url,
-//       status: razorpaySubscription.status,
-//       startAt: razorpaySubscription.start_at || startAt,
-//     },
-//   };
-// };
-// ============================================================
-// CREATE PAID SUBSCRIPTION AFTER FREE TRIAL
-// ============================================================
-
 const createPaidSubscriptionAfterTrial = async (autoPaySubscriptionId, trialPayment) => {
   const subscriptionId = autoPaySubscriptionId;
 
@@ -1978,6 +1809,43 @@ const redeemSalesOfferReservation = async (autoPaySubscriptionId) => {
   };
 };
 
+// TRIAL ELIGIBILITY (normal users, no sales offer needed)
+const getTrialEligibility = async (loggedInUser) => {
+  const userId = getUserId(loggedInUser);
+  if (!userId || !isValidObjectId(userId)) {
+    throw new ApiError(httpStatus.UNAUTHORIZED, 'Valid logged-in user is required');
+  }
+
+  const user = await User.findById(userId)
+    .select('freeTrialUsed freeTrialSubscriptionId')
+    .lean();
+  if (!user) throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
+
+  const trialUsed = user.freeTrialUsed === true || Boolean(user.freeTrialSubscriptionId);
+
+  const trialPlan = await SubscriptionPlan.findOne({
+    status: 'active',
+    isDeleted: false,
+    isFreeTrialPlan: true,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  return {
+    trialAvailable: Boolean(trialPlan) && !trialUsed,
+    trialUsed,
+    trialPlan: trialPlan
+      ? {
+          id: String(trialPlan._id),
+          planName: trialPlan.planName,
+          validity: trialPlan.validity,
+          validityType: trialPlan.validityType,
+          amount: trialPlan.amount,
+        }
+      : null,
+  };
+};
+
 // ==========================================
 // EXPORTS
 // ==========================================
@@ -1995,4 +1863,5 @@ module.exports = {
   releaseFreeTrialClaim,
   releaseSalesOfferReservation,
   redeemSalesOfferReservation,
+  getTrialEligibility,
 };
