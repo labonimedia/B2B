@@ -330,29 +330,20 @@ const subscriptionPlanSchema = new mongoose.Schema(
 // ==========================================
 
 subscriptionPlanSchema.pre('save', function (next) {
-  // Free Trial must always remain ₹1.
   if (this.isFreeTrialPlan) {
+    const trialDays = Number(this.validity);
+    if (!Number.isInteger(trialDays) || trialDays < 1) {
+      return next(new Error('Free Trial validity must be a whole number of days (1 or more)'));
+    }
     this.amount = 1;
     this.finalAmount = 1;
     this.discountType = 'percentage';
     this.discountValue = 0;
-    this.validity = 7;
     this.validityType = 'days';
     this.currency = 'INR';
-
     return next();
   }
-
-  if (this.discountType === 'percentage') {
-    this.finalAmount =
-      this.amount - (this.amount * this.discountValue) / 100;
-  } else {
-    this.finalAmount = this.amount - this.discountValue;
-  }
-
-  this.finalAmount = Math.max(0, this.finalAmount);
-
-  next();
+  // ...keep the rest of your existing hook exactly as it is
 });
 
 // ==========================================

@@ -20,7 +20,7 @@ const autoPayService = require('./autoPay.service');
 // ==========================================
 const FREE_TRIAL_AMOUNT = 1;
 const FREE_TRIAL_AMOUNT_PAISE = 100;
-const FREE_TRIAL_DAYS = 7;
+
 
 // ==========================================
 // DATE HELPERS
@@ -4794,8 +4794,8 @@ const handleTrialOrderPaid = async (payload) => {
   const trialStartDate = new Date();
   const trialEndDate = new Date(trialStartDate);
 
-  trialEndDate.setDate(trialEndDate.getDate() + Number(trialPlan.validity || 7));
-
+  // trialEndDate.setDate(trialEndDate.getDate() + Number(trialPlan.validity || 7));
+trialEndDate.setDate(trialEndDate.getDate() + Number(trialPlan.validity));
   if (!trialPayment) {
     trialPayment = await Payment.create({
       razorpayOrderId: order.id,
@@ -4805,8 +4805,10 @@ const handleTrialOrderPaid = async (payload) => {
       userId: user._id,
       subscriptionId: trialPlan._id,
       planName: trialPlan.planName,
-      planCode: trialPlan.code,
-      validity: trialPlan.validity || 7,
+      // planCode: trialPlan.code,
+      // validity: trialPlan.validity || 7,
+         planCode: trialPlan.planCode,
+      validity: trialPlan.validity,
       validityType: trialPlan.validityType || 'days',
       amount: 1,
       payableAmount: 1,

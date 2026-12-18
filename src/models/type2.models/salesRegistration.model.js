@@ -102,27 +102,15 @@ const salesRegistrationSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
-
+offerType: { type: String, enum: ['direct_paid', 'trial_then_paid'], default: 'direct_paid', index: true },
+trialPlanId: { type: mongoose.Schema.Types.ObjectId, ref: 'SubscriptionPlan', default: null },
+trialPlanName: { type: String, default: null },
     // ==========================================
     // DISCOUNT DETAILS
     // ==========================================
-    discountType: {
-      type: String,
-      enum: ['percentage', 'fixed'],
-      required: true,
-    },
-
-    discountValue: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
-
-    discountAmount: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
+   discountType: { type: String, enum: ['percentage', 'fixed', null], default: null },
+discountValue: { type: Number, default: 0, min: 0 },
+discountAmount: { type: Number, default: 0, min: 0 },
 
     discountedAmount: {
       type: Number,
@@ -134,15 +122,7 @@ const salesRegistrationSchema = new mongoose.Schema(
     // OFFER CAPACITY
     // ==========================================
     // Maximum customers allowed to use this offer
-    discountMaxUses: {
-      type: Number,
-      required: true,
-      min: 1,
-      validate: {
-        validator: Number.isInteger,
-        message: 'discountMaxUses must be a whole number',
-      },
-    },
+discountMaxUses: { type: Number, default: 0, min: 0 },
 
     // Successfully redeemed offers
     discountUsedCount: {
@@ -171,17 +151,7 @@ const salesRegistrationSchema = new mongoose.Schema(
     // ==========================================
     // Example: 3 = discount for first 3
     // successfully paid recurring billing cycles.
-    discountDurationCycles: {
-      type: Number,
-      required: true,
-      default: 1,
-      min: 1,
-      max: 120,
-      validate: {
-        validator: Number.isInteger,
-        message: 'discountDurationCycles must be a whole number',
-      },
-    },
+   discountDurationCycles: { type: Number, default: 0, min: 0, max: 120 },
 
     // Successfully paid discounted billing cycles
     discountCyclesConsumed: {
@@ -247,6 +217,22 @@ const salesRegistrationSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+salesRegistrationSchema.pre('validate', function (next) {
+  const withDiscount = ['percentage', 'fixed'].includes(this.discountType) && Number(this.discountValue) > 0;
+
+  if (withDiscount) {
+    if (!(this.discountMaxUses >= 1)) return next(new Error('discountMaxUses is required when a discount is given'));
+    if (!(this.discountDurationCycles >= 1)) return next(new Error('discountDurationCycles is required when a discount is given'));
+  }
+  if (this.offerType === 'trial_then_paid' && !this.trialPlanId) {
+    return next(new Error('trialPlanId is required for trial_then_paid'));
+  }
+  if (this.offerType === 'direct_paid' && this.trialPlanId) {
+    return next(new Error('trialPlanId is not allowed for direct_paid'));
+  }
+  return next();
+});
 
 // ==========================================
 // INDEXES

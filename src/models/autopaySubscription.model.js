@@ -202,17 +202,13 @@ const autopaySubscriptionSchema = new mongoose.Schema(
       index: true,
     },
 
-    // // Razorpay ₹1 trial order details
-    // trialOrderId: {
-    //   type: String,
-    //   trim: true,
-    //   default: null,
-    // },
+    // Razorpay ₹1 trial order details
     trialOrderId: {
       type: String,
       trim: true,
       default: undefined,
     },
+
     trialOrderReceipt: {
       type: String,
       trim: true,
@@ -436,16 +432,12 @@ const autopaySubscriptionSchema = new mongoose.Schema(
       default: null,
     },
 
-    // razorpayPaymentId: {
-    //   type: String,
-    //   trim: true,
-    //   default: null,
-    // },
     razorpayPaymentId: {
       type: String,
       trim: true,
       default: undefined,
     },
+
     razorpayShortUrl: {
       type: String,
       trim: true,
@@ -466,10 +458,12 @@ const autopaySubscriptionSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+
     processedFailedRazorpayPaymentIds: {
       type: [String],
       default: [],
     },
+
     // ==========================================
     // MANDATE STATUS
     // ==========================================
@@ -738,6 +732,36 @@ const autopaySubscriptionSchema = new mongoose.Schema(
 // INDEXES
 // ==========================================
 
+// Partial unique indexes: only real string values are indexed,
+// so many documents can have a null/missing value without conflict.
+autopaySubscriptionSchema.index(
+  { trialOrderId: 1 },
+  {
+    unique: true,
+    name: 'trialOrderId_unique_partial',
+    partialFilterExpression: { trialOrderId: { $type: 'string' } },
+  }
+);
+
+autopaySubscriptionSchema.index(
+  { razorpaySubscriptionId: 1 },
+  {
+    unique: true,
+    name: 'razorpaySubscriptionId_unique_partial',
+    partialFilterExpression: { razorpaySubscriptionId: { $type: 'string' } },
+  }
+);
+
+autopaySubscriptionSchema.index(
+  { razorpayPaymentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      razorpayPaymentId: { $type: 'string' },
+    },
+  }
+);
+
 autopaySubscriptionSchema.index({
   userId: 1,
   createdAt: -1,
@@ -757,36 +781,6 @@ autopaySubscriptionSchema.index({
   isFreeTrial: 1,
 });
 
-autopaySubscriptionSchema.index(
-  {
-    trialOrderId: 1,
-  },
-  {
-    unique: true,
-    sparse: true,
-  }
-);
-
-autopaySubscriptionSchema.index(
-  {
-    razorpaySubscriptionId: 1,
-  },
-  {
-    unique: true,
-    sparse: true,
-  }
-);
-
-autopaySubscriptionSchema.index(
-  { razorpayPaymentId: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      razorpayPaymentId: { $type: 'string' },
-    },
-  }
-);
-
 autopaySubscriptionSchema.index({
   status: 1,
   nextBillingDate: 1,
@@ -803,15 +797,6 @@ autopaySubscriptionSchema.index({
   updatedAt: -1,
 });
 
-autopaySubscriptionSchema.index(
-  { trialOrderId: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      trialOrderId: { $type: 'string' },
-    },
-  }
-);
 // ==========================================
 // PLUGINS
 // ==========================================
