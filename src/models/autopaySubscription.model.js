@@ -436,12 +436,16 @@ const autopaySubscriptionSchema = new mongoose.Schema(
       default: null,
     },
 
+    // razorpayPaymentId: {
+    //   type: String,
+    //   trim: true,
+    //   default: null,
+    // },
     razorpayPaymentId: {
       type: String,
       trim: true,
-      default: null,
+      default: undefined,
     },
-
     razorpayShortUrl: {
       type: String,
       trim: true,
@@ -774,12 +778,12 @@ autopaySubscriptionSchema.index(
 );
 
 autopaySubscriptionSchema.index(
-  {
-    razorpayPaymentId: 1,
-  },
+  { razorpayPaymentId: 1 },
   {
     unique: true,
-    sparse: true,
+    partialFilterExpression: {
+      razorpayPaymentId: { $type: 'string' },
+    },
   }
 );
 
