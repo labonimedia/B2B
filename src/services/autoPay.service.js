@@ -11,7 +11,7 @@ const { User, SubscriptionPlan, SalesRegistration, AutoPaySubscription, Payment 
 // ==========================================
 
 const FREE_TRIAL_AMOUNT = 1;
-const FREE_TRIAL_VALIDITY = 7;
+// const FREE_TRIAL_VALIDITY = 7;
 const MAX_BILLING_CYCLES = 100;
 
 // ==========================================
@@ -597,8 +597,9 @@ const validateFreeTrialPlan = (trialPlan) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Free Trial plan amount and final amount must both be ₹1');
   }
 
-  if (Number(trialPlan.validity) !== FREE_TRIAL_VALIDITY || trialPlan.validityType !== 'days') {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Free Trial must be configured for exactly 7 days');
+  const trialDays = Number(trialPlan.validity);
+  if (!Number.isInteger(trialDays) || trialDays < 1 || trialPlan.validityType !== 'days') {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Free Trial must be configured in whole days');
   }
 
   if (String(trialPlan.currency || 'INR').toUpperCase() !== 'INR') {
@@ -667,6 +668,49 @@ const createFreeTrialOrder = async ({ subscription, user, trialPlan }) => {
 
   return order;
 };
+// ==========================================
+// CREATE AUTOPAY SUBSCRIPTION
+// ==========================================
+
+// ==========================================
+// SALES OFFER ASSIGNMENT HELPERS
+// (place above createAutoPaySubscription)
+// ==========================================
+
+const hasSalesDiscount = (registration) =>
+  ['percentage', 'fixed'].includes(registration?.discountType) && Number(registration?.discountValue) > 0;
+
+const assertSalesAssignment = async ({ salesRegistrationId, userId, paidPlan, selectedPlan, isFreeTrial }) => {
+  if (!isValidObjectId(salesRegistrationId)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid sales registration ID');
+  }
+
+  const assignment = await SalesRegistration.findOne({
+    _id: salesRegistrationId,
+    customerId: userId,
+    status: 'active',
+    isDeleted: false,
+  }).lean();
+
+  if (!assignment) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Sales offer is not valid for this customer');
+  }
+
+  if (String(assignment.subscriptionId) !== String(paidPlan._id)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Sales offer is assigned to a different subscription plan');
+  }
+
+  if (isFreeTrial) {
+    const offeredTrialId = assignment.offerType === 'trial_then_paid' ? assignment.trialPlanId : null;
+
+    if (!offeredTrialId || String(offeredTrialId) !== String(selectedPlan._id)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'This Free Trial is not part of the sales offer');
+    }
+  }
+
+  return assignment;
+};
+
 // ==========================================
 // CREATE AUTOPAY SUBSCRIPTION
 // ==========================================
@@ -745,7 +789,8 @@ const createAutoPaySubscription = async (body, loggedInUser) => {
     throw new ApiError(httpStatus.BAD_REQUEST, `Total billing cycles must be between 1 and ${MAX_BILLING_CYCLES}`);
   }
 
-  let registration = null;
+  let registration = null; // set only when a discount is actually reserved
+  let salesRegistrationRef = null; // set whenever a sales registration is linked
   let discountAmount = 0;
   let discountedAmount = regularAmount;
   let discountType = null;
@@ -754,28 +799,43 @@ const createAutoPaySubscription = async (body, loggedInUser) => {
   let salesmanId = null;
 
   if (salesRegistrationId) {
-    registration = await reserveSalesOffer({
+    const assignment = await assertSalesAssignment({
       salesRegistrationId,
       userId: user._id,
-      subscriptionPlanId: paidPlan._id,
+      paidPlan,
+      selectedPlan,
+      isFreeTrial,
     });
 
-    try {
-      const salesDiscount = await validateSalesOffer({
-        registration,
-        paidPlan,
-        totalCount,
+    salesRegistrationRef = assignment._id;
+    salesmanId = assignment.salesmanId;
+
+    // A registration without a discount is only linked to the sales person.
+    // Nothing is reserved, so nothing needs to be redeemed or released later.
+    if (hasSalesDiscount(assignment)) {
+      registration = await reserveSalesOffer({
+        salesRegistrationId: assignment._id,
+        userId: user._id,
+        subscriptionPlanId: paidPlan._id,
       });
 
-      discountType = salesDiscount.discountType;
-      discountValue = salesDiscount.discountValue;
-      discountAmount = salesDiscount.discountAmount;
-      discountedAmount = salesDiscount.discountedAmount;
-      discountCycles = salesDiscount.discountCycles;
-      salesmanId = salesDiscount.salesmanId;
-    } catch (error) {
-      await releaseSalesOffer(registration._id);
-      throw error;
+      try {
+        const salesDiscount = await validateSalesOffer({
+          registration,
+          paidPlan,
+          totalCount,
+        });
+
+        discountType = salesDiscount.discountType;
+        discountValue = salesDiscount.discountValue;
+        discountAmount = salesDiscount.discountAmount;
+        discountedAmount = salesDiscount.discountedAmount;
+        discountCycles = salesDiscount.discountCycles;
+        salesmanId = salesDiscount.salesmanId;
+      } catch (error) {
+        await releaseSalesOffer(registration._id);
+        throw error;
+      }
     }
   }
 
@@ -818,7 +878,7 @@ const createAutoPaySubscription = async (body, loggedInUser) => {
       regularAmount,
       discountedAmount,
 
-      salesRegistrationId: registration ? registration._id : null,
+      salesRegistrationId: salesRegistrationRef,
 
       salesmanId,
 
@@ -854,7 +914,8 @@ const createAutoPaySubscription = async (body, loggedInUser) => {
 
       trialValidityType: isFreeTrial ? selectedPlan.validityType : null,
 
-      trialDurationDays: isFreeTrial ? FREE_TRIAL_VALIDITY : 0,
+      // Dynamic: taken from the trial plan configured by admin (3, 7, 10 days...)
+      trialDurationDays: isFreeTrial ? Number(selectedPlan.validity) : 0,
 
       trialStartDate: null,
       trialEndDate: null,
@@ -940,7 +1001,7 @@ const createAutoPaySubscription = async (body, loggedInUser) => {
         autoPaySubscriptionId: autoPayRecord._id.toString(),
         userId: user._id.toString(),
         subscriptionPlanId: paidPlan._id.toString(),
-        salesRegistrationId: registration ? registration._id.toString() : '',
+        salesRegistrationId: salesRegistrationRef ? salesRegistrationRef.toString() : '',
         isFreeTrial: 'false',
       },
     });
@@ -1008,6 +1069,7 @@ const createAutoPaySubscription = async (body, loggedInUser) => {
     throw error;
   }
 };
+
 
 // ==========================================
 // CREATE PAID RAZORPAY SUBSCRIPTION
