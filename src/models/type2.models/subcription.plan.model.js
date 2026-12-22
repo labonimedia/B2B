@@ -329,23 +329,54 @@ const subscriptionPlanSchema = new mongoose.Schema(
 // AUTO CALCULATE FINAL AMOUNT
 // ==========================================
 
+// subscriptionPlanSchema.pre('save', function (next) {
+//   if (this.isFreeTrialPlan) {
+//     const trialDays = Number(this.validity);
+//     if (!Number.isInteger(trialDays) || trialDays < 1) {
+//       return next(new Error('Free Trial validity must be a whole number of days (1 or more)'));
+//     }
+//     this.amount = 1;
+//     this.finalAmount = 1;
+//     this.discountType = 'percentage';
+//     this.discountValue = 0;
+//     this.validityType = 'days';
+//     this.currency = 'INR';
+//     return next();
+//   }
+//   // ...keep the rest of your existing hook exactly as it is
+// });
 subscriptionPlanSchema.pre('save', function (next) {
+  // FREE TRIAL: price stays 1, validity is minutes or days (dynamic)
   if (this.isFreeTrialPlan) {
-    const trialDays = Number(this.validity);
-    if (!Number.isInteger(trialDays) || trialDays < 1) {
-      return next(new Error('Free Trial validity must be a whole number of days (1 or more)'));
+    const trialValue = Number(this.validity);
+
+    if (!Number.isInteger(trialValue) || trialValue < 1) {
+      return next(new Error('Free Trial validity must be a whole number of 1 or more'));
     }
+
+    if (!['minutes', 'days'].includes(this.validityType)) {
+      return next(new Error('Free Trial validityType must be minutes or days'));
+    }
+
     this.amount = 1;
     this.finalAmount = 1;
     this.discountType = 'percentage';
     this.discountValue = 0;
-    this.validityType = 'days';
     this.currency = 'INR';
     return next();
   }
-  // ...keep the rest of your existing hook exactly as it is
-});
 
+  // NORMAL PLAN: calculate final amount
+  if (this.discountType === 'percentage') {
+    this.finalAmount = this.amount - (this.amount * this.discountValue) / 100;
+  } else {
+    this.finalAmount = this.amount - this.discountValue;
+  }
+
+  this.finalAmount = Math.max(0, Number(this.finalAmount.toFixed(2)));
+
+  return next();
+});
 // ==========================================
 // PLUGINS
 // ==========================================

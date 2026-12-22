@@ -1,6 +1,9 @@
 const Joi = require('joi');
 const { objectId } = require('./custom.validation');
 
+const ALL_VALIDITY_TYPES = ['minutes', 'days', 'months', 'years'];
+const TRIAL_VALIDITY_TYPES = ['minutes', 'days'];
+
 const createSubscriptionPlan = {
   body: Joi.object().keys({
     planName: Joi.string().trim().required(),
@@ -9,7 +12,14 @@ const createSubscriptionPlan = {
 
     description: Joi.string().allow('').optional(),
 
-    amount: Joi.number().min(0).required(),
+    // Free Trial plan: price is forced to 1 by the model
+    isFreeTrialPlan: Joi.boolean().default(false),
+
+    amount: Joi.when('isFreeTrialPlan', {
+      is: true,
+      then: Joi.number().min(0).default(1),
+      otherwise: Joi.number().min(0).required(),
+    }),
 
     discountType: Joi.string().valid('percentage', 'fixed').default('percentage'),
 
@@ -19,7 +29,12 @@ const createSubscriptionPlan = {
 
     validity: Joi.number().integer().min(1).required(),
 
-    validityType: Joi.string().valid('days', 'months', 'years').required(),
+    // Trial: minutes or days only. Paid plan: minutes, days, months or years.
+    validityType: Joi.when('isFreeTrialPlan', {
+      is: true,
+      then: Joi.string().valid(...TRIAL_VALIDITY_TYPES).required(),
+      otherwise: Joi.string().valid(...ALL_VALIDITY_TYPES).required(),
+    }),
 
     features: Joi.array().items(Joi.string()),
 
@@ -44,19 +59,12 @@ const createSubscriptionPlan = {
 const getSubscriptionPlans = {
   query: Joi.object().keys({
     planName: Joi.string(),
-
     planCode: Joi.string(),
-
     status: Joi.string().valid('active', 'inactive'),
-
     isPopular: Joi.boolean(),
-
     isRecommended: Joi.boolean(),
-
     sortBy: Joi.string(),
-
     limit: Joi.number().integer(),
-
     page: Joi.number().integer(),
   }),
 };
@@ -80,6 +88,8 @@ const updateSubscriptionPlan = {
 
       description: Joi.string().allow(''),
 
+      isFreeTrialPlan: Joi.boolean(),
+
       amount: Joi.number().min(0),
 
       discountType: Joi.string().valid('percentage', 'fixed'),
@@ -90,7 +100,9 @@ const updateSubscriptionPlan = {
 
       validity: Joi.number().integer().min(1),
 
-      validityType: Joi.string().valid('days', 'months', 'years'),
+      // The trial rule (minutes or days only) is enforced in the service and model,
+      // because an update may not include isFreeTrialPlan.
+      validityType: Joi.string().valid(...ALL_VALIDITY_TYPES),
 
       features: Joi.array().items(Joi.string()),
 
