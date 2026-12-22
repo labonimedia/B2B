@@ -2,14 +2,21 @@ const httpStatus = require('http-status');
 const { SubscriptionPlan } = require('../../models');
 const ApiError = require('../../utils/ApiError');
 
+// const assertValidFreeTrialPlan = (plan) => {
+//   if (!plan.isFreeTrialPlan) return;
+//   const days = Number(plan.validity);
+//   if (!Number.isInteger(days) || days < 1 || plan.validityType !== 'days') {
+//     throw new ApiError(httpStatus.BAD_REQUEST, 'Free Trial plan validity must be a whole number of days');
+//   }
+// };
 const assertValidFreeTrialPlan = (plan) => {
   if (!plan.isFreeTrialPlan) return;
-  const days = Number(plan.validity);
-  if (!Number.isInteger(days) || days < 1 || plan.validityType !== 'days') {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Free Trial plan validity must be a whole number of days');
+
+  const value = Number(plan.validity);
+  if (!Number.isInteger(value) || value < 1 || !['minutes', 'days'].includes(plan.validityType)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Free Trial validity must be whole minutes or days');
   }
 };
-
 /**
  * Calculate Final Amount
  */
