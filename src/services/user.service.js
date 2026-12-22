@@ -490,6 +490,7 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const {
   User,
@@ -510,6 +511,33 @@ const { createWholesaler } = require('./wholesaler.service');
 const { createRetailer } = require('./retailer.service');
 const { createChannelPartner } = require('./channel.partner.service');
 
+
+const generateUniqueSalesReferralCode = async (fullName) => {
+  const namePrefix =
+    String(fullName || 'SALES')
+      .trim()
+      .split(/\s+/)[0]
+      .replace(/[^A-Z0-9]/gi, '')
+      .substring(0, 5)
+      .toUpperCase() || 'SALES';
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const randomCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+
+    const referralCode = `${namePrefix}-${randomCode}`;
+
+    const existing = await User.findOne({ referralCode }).lean();
+
+    if (!existing) {
+      return referralCode;
+    }
+  }
+
+  throw new ApiError(
+    httpStatus.INTERNAL_SERVER_ERROR,
+    'Unable to generate a unique referral code. Please try again.'
+  );
+};
 
 /**
  * Create a user
@@ -549,20 +577,91 @@ if (existingMobile) {
     'Mobile number already registered'
   );
 }
-// ===================================
-// SALES REFERRAL CODE HANDLING
-// ===================================
+// // ===================================
+// // SALES REFERRAL CODE HANDLING
+// // ===================================
 
-if (userBody.referralCode) {
-  userBody.referralCode = userBody.referralCode
-    .trim()
-    .toUpperCase();
-}
+// if (userBody.referralCode) {
+//   userBody.referralCode = userBody.referralCode
+//     .trim()
+//     .toUpperCase();
+// }
 
-// CASE 1: Logged-in user creates a Salesperson
+// // CASE 1: Logged-in user creates a Salesperson
+// if (loggedInUser) {
+//   if (userBody.role === 'sales') {
+//     // Only superadmin can create Sales users
+//     if (loggedInUser.role !== 'superadmin') {
+//       throw new ApiError(
+//         httpStatus.FORBIDDEN,
+//         'Only superadmin can create Sales users'
+//       );
+//     }
+
+//     // Every Sales user must have a referral code
+//     if (!userBody.referralCode) {
+//       throw new ApiError(
+//         httpStatus.BAD_REQUEST,
+//         'Referral code is required for Sales users'
+//       );
+//     }
+
+//     // Check whether code is already assigned
+//     const existingReferralCode = await User.findOne({
+//       referralCode: userBody.referralCode,
+//     });
+
+//     if (existingReferralCode) {
+//       throw new ApiError(
+//         httpStatus.BAD_REQUEST,
+//         'Referral code already assigned to another user'
+//       );
+//     }
+//   } else if (userBody.referralCode) {
+//     // Other logged-in users cannot assign referral codes
+//     throw new ApiError(
+//       httpStatus.FORBIDDEN,
+//       'Only superadmin can assign referral codes to Sales users'
+//     );
+//   }
+// }
+
+// // CASE 2: Public registration using a Salesperson's referral code
+// else {
+//   // Public registration cannot create Sales users
+//   if (userBody.role === 'sales') {
+//     throw new ApiError(
+//       httpStatus.FORBIDDEN,
+//       'Salesperson accounts can only be created by superadmin'
+//     );
+//   }
+
+//   if (userBody.referralCode) {
+//     const salesman = await User.findOne({
+//       referralCode: userBody.referralCode,
+//       role: 'sales',
+//       isActive: true,
+//     }).select('_id email fullName');
+
+//     if (!salesman) {
+//       throw new ApiError(
+//         httpStatus.BAD_REQUEST,
+//         'Invalid or inactive referral code'
+//       );
+//     }
+
+//     // Store salesperson relationship on customer
+//     userBody.referredBySalesmanId = salesman._id;
+
+//     // Maintain compatibility with existing email referral logic
+//     userBody.refByEmail = [salesman.email];
+
+//     // Customer should not receive the salesperson's own code
+//     delete userBody.referralCode;
+//   }
+// }
 if (loggedInUser) {
   if (userBody.role === 'sales') {
-    // Only superadmin can create Sales users
     if (loggedInUser.role !== 'superadmin') {
       throw new ApiError(
         httpStatus.FORBIDDEN,
@@ -570,37 +669,18 @@ if (loggedInUser) {
       );
     }
 
-    // Every Sales user must have a referral code
-    if (!userBody.referralCode) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Referral code is required for Sales users'
-      );
-    }
-
-    // Check whether code is already assigned
-    const existingReferralCode = await User.findOne({
-      referralCode: userBody.referralCode,
-    });
-
-    if (existingReferralCode) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Referral code already assigned to another user'
-      );
-    }
+    // Automatically generate a unique referral code
+    userBody.referralCode = await generateUniqueSalesReferralCode(
+      userBody.fullName
+    );
   } else if (userBody.referralCode) {
-    // Other logged-in users cannot assign referral codes
     throw new ApiError(
-      httpStatus.FORBIDDEN,
-      'Only superadmin can assign referral codes to Sales users'
+      httpStatus.BAD_REQUEST,
+      'Referral code can only be assigned to Sales users'
     );
   }
-}
-
-// CASE 2: Public registration using a Salesperson's referral code
-else {
-  // Public registration cannot create Sales users
+} else {
+  // Public registration
   if (userBody.role === 'sales') {
     throw new ApiError(
       httpStatus.FORBIDDEN,
@@ -609,6 +689,8 @@ else {
   }
 
   if (userBody.referralCode) {
+    userBody.referralCode = userBody.referralCode.trim().toUpperCase();
+
     const salesman = await User.findOne({
       referralCode: userBody.referralCode,
       role: 'sales',
@@ -622,13 +704,9 @@ else {
       );
     }
 
-    // Store salesperson relationship on customer
     userBody.referredBySalesmanId = salesman._id;
-
-    // Maintain compatibility with existing email referral logic
     userBody.refByEmail = [salesman.email];
 
-    // Customer should not receive the salesperson's own code
     delete userBody.referralCode;
   }
 }
