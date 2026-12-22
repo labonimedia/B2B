@@ -1,15 +1,29 @@
 const Joi = require('joi');
 const { password, objectId } = require('./custom.validation');
-
 const createUser = {
   body: Joi.object().keys({
     promoCode: Joi.string().optional(),
+
     email: Joi.string().required().email(),
+
     password: Joi.string().required().custom(password),
+
     fullName: Joi.string().required(),
+
     userCategory: Joi.string(),
-    referralCode: Joi.string(),
+
+    referralCode: Joi.string()
+      .trim()
+      .uppercase()
+      .pattern(/^[A-Z0-9_-]{4,20}$/)
+      .optional()
+      .messages({
+        'string.pattern.base':
+          'Referral code must contain 4-20 characters (letters, numbers, _ or -)',
+      }),
+
     mobileNumber: Joi.string(),
+
     role: Joi.string().required().valid(
       'superadmin',
       'manufacture',
@@ -20,12 +34,12 @@ const createUser = {
       'masteradmin',
       'sales',
       'weaverManufacture',
-      // ✅ Staff Roles
       'rawMaterialManager',
       'finishedGoodsManager',
       'productManager',
       'orderManager'
     ),
+
     createdBy: Joi.string().optional(),
   }),
 };

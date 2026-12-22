@@ -549,6 +549,89 @@ if (existingMobile) {
     'Mobile number already registered'
   );
 }
+// ===================================
+// SALES REFERRAL CODE HANDLING
+// ===================================
+
+if (userBody.referralCode) {
+  userBody.referralCode = userBody.referralCode
+    .trim()
+    .toUpperCase();
+}
+
+// CASE 1: Logged-in user creates a Salesperson
+if (loggedInUser) {
+  if (userBody.role === 'sales') {
+    // Only superadmin can create Sales users
+    if (loggedInUser.role !== 'superadmin') {
+      throw new ApiError(
+        httpStatus.FORBIDDEN,
+        'Only superadmin can create Sales users'
+      );
+    }
+
+    // Every Sales user must have a referral code
+    if (!userBody.referralCode) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Referral code is required for Sales users'
+      );
+    }
+
+    // Check whether code is already assigned
+    const existingReferralCode = await User.findOne({
+      referralCode: userBody.referralCode,
+    });
+
+    if (existingReferralCode) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Referral code already assigned to another user'
+      );
+    }
+  } else if (userBody.referralCode) {
+    // Other logged-in users cannot assign referral codes
+    throw new ApiError(
+      httpStatus.FORBIDDEN,
+      'Only superadmin can assign referral codes to Sales users'
+    );
+  }
+}
+
+// CASE 2: Public registration using a Salesperson's referral code
+else {
+  // Public registration cannot create Sales users
+  if (userBody.role === 'sales') {
+    throw new ApiError(
+      httpStatus.FORBIDDEN,
+      'Salesperson accounts can only be created by superadmin'
+    );
+  }
+
+  if (userBody.referralCode) {
+    const salesman = await User.findOne({
+      referralCode: userBody.referralCode,
+      role: 'sales',
+      isActive: true,
+    }).select('_id email fullName');
+
+    if (!salesman) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Invalid or inactive referral code'
+      );
+    }
+
+    // Store salesperson relationship on customer
+    userBody.referredBySalesmanId = salesman._id;
+
+    // Maintain compatibility with existing email referral logic
+    userBody.refByEmail = [salesman.email];
+
+    // Customer should not receive the salesperson's own code
+    delete userBody.referralCode;
+  }
+}
   // =========================
   // STAFF ROLES
   // =========================

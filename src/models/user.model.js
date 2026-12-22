@@ -10,11 +10,22 @@ const userSchema = mongoose.Schema(
       default: 'orderwise',
       enum: ['setwise', 'orderwise'],
     },
-
-    subscriptionId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Subscription',
-    },
+referralCode: {
+  type: String,
+  trim: true,
+  uppercase: true,
+  default: undefined,
+},
+referredBySalesmanId: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: 'User',
+  default: null,
+  index: true,
+},
+    // subscriptionId: {
+    //   type: mongoose.Schema.Types.ObjectId,
+    //   ref: 'Subscription',
+    // },
 
     products: [
       {
@@ -127,9 +138,9 @@ const userSchema = mongoose.Schema(
 
     blackListed: [{ type: String }],
 
-    referralCode: {
-      type: String,
-    },
+    // referralCode: {
+    //   type: String,
+    // },
     
     subscriptionId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -179,6 +190,14 @@ userSchema.pre('save', async function (next) {
   next();
 });
 
+userSchema.index(
+  { referralCode: 1 },
+  {
+    unique: true,
+    sparse: true,
+    name: 'unique_user_referral_code',
+  }
+);
 // index
 userSchema.index({ refByEmail: 1 });
 
