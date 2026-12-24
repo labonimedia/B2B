@@ -7,7 +7,7 @@ const createUser = {
     email: Joi.string().required().email(),
 
     password: Joi.string().required().custom(password),
-
+    
     fullName: Joi.string().required(),
 
     userCategory: Joi.string(),

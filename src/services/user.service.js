@@ -512,6 +512,7 @@ const { createRetailer } = require('./retailer.service');
 const { createChannelPartner } = require('./channel.partner.service');
 
 
+
 const generateUniqueSalesReferralCode = async (fullName) => {
   const namePrefix =
     String(fullName || 'SALES')
@@ -539,6 +540,16 @@ const generateUniqueSalesReferralCode = async (fullName) => {
   );
 };
 
+
+const activateFreeTrial = (userBody) => {
+  const now = new Date();
+
+  userBody.subscriptionStatus = 'active';
+  userBody.subscriptionStartDate = now;
+  userBody.subscriptionExpiryDate = new Date(
+    now.getTime() + 7 * 24 * 60 * 60 * 1000
+  );
+};
 /**
  * Create a user
  *
@@ -546,51 +557,33 @@ const generateUniqueSalesReferralCode = async (fullName) => {
  * @param {Object} loggedInUser
  * @returns {Promise<User>}
  */
-const createUser = async (userBody, loggedInUser) => {
-  // Check if email already exists
-  // if (await User.isEmailTaken(userBody.email)) {
-  //   throw new ApiError(
-  //     httpStatus.BAD_REQUEST,
-  //     'Email already taken'
-  //   );
-  // }
-// Normalize email and mobile number
-userBody.email = userBody.email.toLowerCase().trim();
-userBody.mobileNumber = String(userBody.mobileNumber).trim();
+// const createUser = async (userBody, loggedInUser) => {
+// // Normalize email and mobile number
+// userBody.email = userBody.email.toLowerCase().trim();
+// userBody.mobileNumber = String(userBody.mobileNumber).trim();
 
-// Check duplicate email
-if (await User.isEmailTaken(userBody.email)) {
-  throw new ApiError(
-    httpStatus.BAD_REQUEST,
-    'Email already taken'
-  );
-}
-
-// Check duplicate mobile number
-const existingMobile = await User.findOne({
-  mobileNumber: userBody.mobileNumber,
-});
-
-if (existingMobile) {
-  throw new ApiError(
-    httpStatus.BAD_REQUEST,
-    'Mobile number already registered'
-  );
-}
-// // ===================================
-// // SALES REFERRAL CODE HANDLING
-// // ===================================
-
-// if (userBody.referralCode) {
-//   userBody.referralCode = userBody.referralCode
-//     .trim()
-//     .toUpperCase();
+// // Check duplicate email
+// if (await User.isEmailTaken(userBody.email)) {
+//   throw new ApiError(
+//     httpStatus.BAD_REQUEST,
+//     'Email already taken'
+//   );
 // }
 
-// // CASE 1: Logged-in user creates a Salesperson
+// // Check duplicate mobile number
+// const existingMobile = await User.findOne({
+//   mobileNumber: userBody.mobileNumber,
+// });
+
+// if (existingMobile) {
+//   throw new ApiError(
+//     httpStatus.BAD_REQUEST,
+//     'Mobile number already registered'
+//   );
+// }
+
 // if (loggedInUser) {
 //   if (userBody.role === 'sales') {
-//     // Only superadmin can create Sales users
 //     if (loggedInUser.role !== 'superadmin') {
 //       throw new ApiError(
 //         httpStatus.FORBIDDEN,
@@ -598,37 +591,18 @@ if (existingMobile) {
 //       );
 //     }
 
-//     // Every Sales user must have a referral code
-//     if (!userBody.referralCode) {
-//       throw new ApiError(
-//         httpStatus.BAD_REQUEST,
-//         'Referral code is required for Sales users'
-//       );
-//     }
-
-//     // Check whether code is already assigned
-//     const existingReferralCode = await User.findOne({
-//       referralCode: userBody.referralCode,
-//     });
-
-//     if (existingReferralCode) {
-//       throw new ApiError(
-//         httpStatus.BAD_REQUEST,
-//         'Referral code already assigned to another user'
-//       );
-//     }
+//     // Automatically generate a unique referral code
+//     userBody.referralCode = await generateUniqueSalesReferralCode(
+//       userBody.fullName
+//     );
 //   } else if (userBody.referralCode) {
-//     // Other logged-in users cannot assign referral codes
 //     throw new ApiError(
-//       httpStatus.FORBIDDEN,
-//       'Only superadmin can assign referral codes to Sales users'
+//       httpStatus.BAD_REQUEST,
+//       'Referral code can only be assigned to Sales users'
 //     );
 //   }
-// }
-
-// // CASE 2: Public registration using a Salesperson's referral code
-// else {
-//   // Public registration cannot create Sales users
+// } else {
+//   // Public registration
 //   if (userBody.role === 'sales') {
 //     throw new ApiError(
 //       httpStatus.FORBIDDEN,
@@ -637,6 +611,8 @@ if (existingMobile) {
 //   }
 
 //   if (userBody.referralCode) {
+//     userBody.referralCode = userBody.referralCode.trim().toUpperCase();
+
 //     const salesman = await User.findOne({
 //       referralCode: userBody.referralCode,
 //       role: 'sales',
@@ -650,70 +626,414 @@ if (existingMobile) {
 //       );
 //     }
 
-//     // Store salesperson relationship on customer
 //     userBody.referredBySalesmanId = salesman._id;
-
-//     // Maintain compatibility with existing email referral logic
 //     userBody.refByEmail = [salesman.email];
 
-//     // Customer should not receive the salesperson's own code
 //     delete userBody.referralCode;
 //   }
 // }
-if (loggedInUser) {
-  if (userBody.role === 'sales') {
-    if (loggedInUser.role !== 'superadmin') {
-      throw new ApiError(
-        httpStatus.FORBIDDEN,
-        'Only superadmin can create Sales users'
-      );
-    }
+// // =========================
+// // DEFAULT 7-DAY FREE TRIAL
+// // =========================
 
-    // Automatically generate a unique referral code
-    userBody.referralCode = await generateUniqueSalesReferralCode(
-      userBody.fullName
-    );
-  } else if (userBody.referralCode) {
+// const trialEligibleRoles = [
+//   'manufacture',
+//   'weaverManufacture',
+//   'wholesaler',
+//   'retailer',
+//   'channelPartner',
+// ];
+
+// // Only public customer registrations receive the trial.
+// // Sales-referred customers are also public registrations.
+// if (
+//   !loggedInUser &&
+//   trialEligibleRoles.includes(userBody.role)
+// ) {
+//   activateFreeTrial(userBody);
+// }
+//   // =========================
+//   // STAFF ROLES
+//   // =========================
+
+//   const staffRoles = [
+//     'rawMaterialManager',
+//     'finishedGoodsManager',
+//     'productManager',
+//     'orderManager',
+//   ];
+
+//   if (staffRoles.includes(userBody.role)) {
+//     // Only manufacturer can create staff
+//     if (
+//       !loggedInUser ||
+//       !['manufacture', 'weaverManufacture'].includes(
+//         loggedInUser.role
+//       )
+//     ) {
+//       throw new ApiError(
+//         httpStatus.FORBIDDEN,
+//         'Only manufacturer can create staff users'
+//       );
+//     }
+
+//     // Automatically assign manufacturer email
+//     userBody.createdBy = loggedInUser.email;
+
+//     const createdUser = await User.create(userBody);
+
+//     return createdUser;
+//   }
+
+
+// let prefix = null;
+
+// if (userBody.role === 'manufacture') {
+//   prefix = 'MAN';
+// } else if (userBody.role === 'weaverManufacture') {
+//   prefix = 'WVM';
+// } else if (userBody.role === 'wholesaler') {
+//   prefix = 'WHO';
+// } else if (userBody.role === 'retailer') {
+//   prefix = 'RET';
+// } else if (userBody.role === 'channelPartner') {
+//   prefix = 'CP';
+// } else if (userBody.role === 'sales') {
+//   prefix = null;
+// } else {
+//   throw new ApiError(
+//     httpStatus.BAD_REQUEST,
+//     'Invalid user role'
+//   );
+// }
+//   const session = await mongoose.startSession();
+
+//   let isReplicaSet = false;
+
+//   try {
+//     // =========================
+//     // CHECK REPLICA SET
+//     // =========================
+
+//     isReplicaSet = await mongoose.connection.db
+//       .admin()
+//       .serverStatus()
+//       .then(
+//         (status) => status.repl !== undefined
+//       );
+
+//     // Start transaction only for replica set
+//     if (isReplicaSet) {
+//       session.startTransaction();
+//     }
+
+//     // =========================
+//     // GENERATE USER CODE
+//     // =========================
+
+//     const counter = await Counter.findOneAndUpdate(
+//       {
+//         role: userBody.role,
+//       },
+//       {
+//         $inc: {
+//           seq: 1,
+//         },
+//       },
+//       {
+//         new: true,
+//         upsert: true,
+//         session: isReplicaSet
+//           ? session
+//           : undefined,
+//       }
+//     );
+
+//     // userBody.code = `${prefix}${String(
+//     //   counter.seq
+//     // ).padStart(4, '0')}`;
+// if (prefix) {
+//   userBody.code = `${prefix}${String(
+//     counter.seq
+//   ).padStart(4, '0')}`;
+// }
+//     // =========================
+//     // CREATE USER
+//     // =========================
+
+//     const createdUser = await User.create(
+//       [userBody],
+//       isReplicaSet
+//         ? { session }
+//         : {}
+//     );
+
+//     // =========================
+//     // COMMON PROFILE DATA
+//     // =========================
+
+//     const data = {
+//       fullName: userBody.fullName,
+//       companyName: userBody.companyName,
+//       email: userBody.email,
+//       mobNumber: userBody.mobileNumber,
+//       category: userBody.category,
+//       userCode: userBody.code,
+//       contryCode: userBody.contryCode,
+//       referralCode: userBody.referralCode,
+//       promoCode: userBody.promoCode,
+//     };
+
+//     // =========================
+//     // CREATE ROLE PROFILE
+//     // =========================
+
+//     if (userBody.role === 'manufacture') {
+//       await createManufacture(
+//         data
+//       );
+
+//     } else if (
+//       userBody.role === 'weaverManufacture'
+//     ) {
+//       await createWeaverManufacture(
+//         data
+//       );
+
+//     } else if (
+//       userBody.role === 'wholesaler'
+//     ) {
+//       await createWholesaler(
+//         data
+//       );
+
+//     } else if (
+//       userBody.role === 'retailer'
+//     ) {
+//       await createRetailer(
+//         data
+//       );
+
+//     } else if (
+//       userBody.role === 'channelPartner'
+//     ) {
+//       await createChannelPartner(
+//         data
+//       );
+//     }
+
+//     // =========================
+//     // UPDATE INVITATION
+//     // =========================
+
+//     await Invitation.findOneAndUpdate(
+//       {
+//         email: createdUser[0].email,
+//       },
+//       {
+//         $set: {
+//           status: 'accepted',
+//         },
+//       },
+//       {
+//         new: true,
+//         session: isReplicaSet
+//           ? session
+//           : undefined,
+//       }
+//     );
+
+//     // =========================
+//     // COMMIT
+//     // =========================
+
+//     if (isReplicaSet) {
+//       await session.commitTransaction();
+//     }
+
+//     return createdUser[0];
+
+//   // } catch (error) {
+
+//   //   // Rollback transaction
+//   //   if (
+//   //     isReplicaSet &&
+//   //     session.inTransaction()
+//   //   ) {
+//   //     await session.abortTransaction();
+//   //   }
+
+//   //   throw error;
+
+//   // } finally {
+//   //   await session.endSession();
+//   // }
+//   }
+//   catch (error) {
+
+//   // Rollback transaction
+//   if (
+//     isReplicaSet &&
+//     session.inTransaction()
+//   ) {
+//     await session.abortTransaction();
+//   }
+
+//   // Handle MongoDB duplicate key errors
+//   if (error.code === 11000) {
+
+//     const duplicateField = Object.keys(
+//       error.keyPattern || error.keyValue || {}
+//     )[0];
+
+//     if (duplicateField === 'mobileNumber') {
+//       throw new ApiError(
+//         httpStatus.BAD_REQUEST,
+//         'Mobile number already registered'
+//       );
+//     }
+
+//     if (duplicateField === 'email') {
+//       throw new ApiError(
+//         httpStatus.BAD_REQUEST,
+//         'Email already registered'
+//       );
+//     }
+
+//     throw new ApiError(
+//       httpStatus.BAD_REQUEST,
+//       `${duplicateField || 'Field'} already exists`
+//     );
+//   }
+
+//   throw error;
+
+// } finally {
+//   await session.endSession();
+// }
+// };
+
+
+const createUser = async (userBody, loggedInUser) => {
+  // NORMALIZE USER DATA
+  userBody.email = userBody.email.toLowerCase().trim();
+  userBody.mobileNumber = String(userBody.mobileNumber).trim();
+
+  // PROTECT SUBSCRIPTION FIELDS
+  delete userBody.subscriptionId;
+  delete userBody.subscriptionStatus;
+  delete userBody.subscriptionStartDate;
+  delete userBody.subscriptionExpiryDate;
+  delete userBody.isTrialUsed;
+  delete userBody.trialStartDate;
+  delete userBody.trialExpiryDate;
+  delete userBody.lastPaymentId;
+
+  // PREVENT CLIENT FROM ASSIGNING SALESPERSON
+  delete userBody.referredBySalesmanId;
+  delete userBody.refByEmail;
+
+  // CHECK DUPLICATE EMAIL
+  if (await User.isEmailTaken(userBody.email)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
+  }
+
+  // CHECK DUPLICATE MOBILE
+  const existingMobile = await User.findOne({
+    mobileNumber: userBody.mobileNumber,
+  });
+
+  if (existingMobile) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      'Referral code can only be assigned to Sales users'
-    );
-  }
-} else {
-  // Public registration
-  if (userBody.role === 'sales') {
-    throw new ApiError(
-      httpStatus.FORBIDDEN,
-      'Salesperson accounts can only be created by superadmin'
+      'Mobile number already registered'
     );
   }
 
-  if (userBody.referralCode) {
-    userBody.referralCode = userBody.referralCode.trim().toUpperCase();
+  // SALES REFERRAL HANDLING
+  if (loggedInUser) {
+    if (userBody.role === 'sales') {
+      if (loggedInUser.role !== 'superadmin') {
+        throw new ApiError(
+          httpStatus.FORBIDDEN,
+          'Only superadmin can create Sales users'
+        );
+      }
 
-    const salesman = await User.findOne({
-      referralCode: userBody.referralCode,
-      role: 'sales',
-      isActive: true,
-    }).select('_id email fullName');
-
-    if (!salesman) {
+      userBody.referralCode = await generateUniqueSalesReferralCode(
+        userBody.fullName
+      );
+    } else if (userBody.referralCode) {
       throw new ApiError(
         httpStatus.BAD_REQUEST,
-        'Invalid or inactive referral code'
+        'Referral code can only be assigned to Sales users'
       );
     }
 
-    userBody.referredBySalesmanId = salesman._id;
-    userBody.refByEmail = [salesman.email];
+    // SALESPERSON CREATES CUSTOMER
+    if (loggedInUser.role === 'sales') {
+      userBody.referredBySalesmanId = loggedInUser._id;
+      userBody.refByEmail = [loggedInUser.email];
+    }
+  } else {
+    // PUBLIC REGISTRATION
+    if (userBody.role === 'sales') {
+      throw new ApiError(
+        httpStatus.FORBIDDEN,
+        'Salesperson accounts can only be created by superadmin'
+      );
+    }
 
-    delete userBody.referralCode;
+    // VALIDATE SALESPERSON REFERRAL CODE
+    if (userBody.referralCode) {
+      userBody.referralCode = userBody.referralCode
+        .trim()
+        .toUpperCase();
+
+      const salesman = await User.findOne({
+        referralCode: userBody.referralCode,
+        role: 'sales',
+        isActive: true,
+      }).select('_id email fullName');
+
+      if (!salesman) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          'Invalid or inactive referral code'
+        );
+      }
+
+      userBody.referredBySalesmanId = salesman._id;
+      userBody.refByEmail = [salesman.email];
+
+      delete userBody.referralCode;
+    }
   }
-}
-  // =========================
-  // STAFF ROLES
-  // =========================
 
+  // AUTOMATIC 7-DAY ACTIVE SUBSCRIPTION
+  const eligibleRoles = [
+    'manufacture',
+    'weaverManufacture',
+    'wholesaler',
+    'retailer',
+    'channelPartner',
+  ];
+
+  const isEligibleCustomer = eligibleRoles.includes(userBody.role);
+
+  const isPublicRegistration = !loggedInUser;
+
+  const isSalesCreatedCustomer =
+    loggedInUser && loggedInUser.role === 'sales';
+
+  if (
+    isEligibleCustomer &&
+    (isPublicRegistration || isSalesCreatedCustomer)
+  ) {
+    activateFreeTrial(userBody);
+  }
+
+  // STAFF ROLES
   const staffRoles = [
     'rawMaterialManager',
     'finishedGoodsManager',
@@ -722,12 +1042,9 @@ if (loggedInUser) {
   ];
 
   if (staffRoles.includes(userBody.role)) {
-    // Only manufacturer can create staff
     if (
       !loggedInUser ||
-      !['manufacture', 'weaverManufacture'].includes(
-        loggedInUser.role
-      )
+      !['manufacture', 'weaverManufacture'].includes(loggedInUser.role)
     ) {
       throw new ApiError(
         httpStatus.FORBIDDEN,
@@ -735,7 +1052,6 @@ if (loggedInUser) {
       );
     }
 
-    // Automatically assign manufacturer email
     userBody.createdBy = loggedInUser.email;
 
     const createdUser = await User.create(userBody);
@@ -743,52 +1059,44 @@ if (loggedInUser) {
     return createdUser;
   }
 
+  // GENERATE ROLE PREFIX
+  let prefix = null;
 
-let prefix = null;
+  if (userBody.role === 'manufacture') {
+    prefix = 'MAN';
+  } else if (userBody.role === 'weaverManufacture') {
+    prefix = 'WVM';
+  } else if (userBody.role === 'wholesaler') {
+    prefix = 'WHO';
+  } else if (userBody.role === 'retailer') {
+    prefix = 'RET';
+  } else if (userBody.role === 'channelPartner') {
+    prefix = 'CP';
+  } else if (userBody.role === 'sales') {
+    prefix = null;
+  } else {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Invalid user role'
+    );
+  }
 
-if (userBody.role === 'manufacture') {
-  prefix = 'MAN';
-} else if (userBody.role === 'weaverManufacture') {
-  prefix = 'WVM';
-} else if (userBody.role === 'wholesaler') {
-  prefix = 'WHO';
-} else if (userBody.role === 'retailer') {
-  prefix = 'RET';
-} else if (userBody.role === 'channelPartner') {
-  prefix = 'CP';
-} else if (userBody.role === 'sales') {
-  prefix = null;
-} else {
-  throw new ApiError(
-    httpStatus.BAD_REQUEST,
-    'Invalid user role'
-  );
-}
+  // START MONGODB SESSION
   const session = await mongoose.startSession();
-
   let isReplicaSet = false;
 
   try {
-    // =========================
     // CHECK REPLICA SET
-    // =========================
-
     isReplicaSet = await mongoose.connection.db
       .admin()
       .serverStatus()
-      .then(
-        (status) => status.repl !== undefined
-      );
+      .then((status) => status.repl !== undefined);
 
-    // Start transaction only for replica set
     if (isReplicaSet) {
       session.startTransaction();
     }
 
-    // =========================
     // GENERATE USER CODE
-    // =========================
-
     const counter = await Counter.findOneAndUpdate(
       {
         role: userBody.role,
@@ -801,35 +1109,21 @@ if (userBody.role === 'manufacture') {
       {
         new: true,
         upsert: true,
-        session: isReplicaSet
-          ? session
-          : undefined,
+        session: isReplicaSet ? session : undefined,
       }
     );
 
-    // userBody.code = `${prefix}${String(
-    //   counter.seq
-    // ).padStart(4, '0')}`;
-if (prefix) {
-  userBody.code = `${prefix}${String(
-    counter.seq
-  ).padStart(4, '0')}`;
-}
-    // =========================
-    // CREATE USER
-    // =========================
+    if (prefix) {
+      userBody.code = `${prefix}${String(counter.seq).padStart(4, '0')}`;
+    }
 
+    // CREATE USER
     const createdUser = await User.create(
       [userBody],
-      isReplicaSet
-        ? { session }
-        : {}
+      isReplicaSet ? { session } : {}
     );
 
-    // =========================
     // COMMON PROFILE DATA
-    // =========================
-
     const data = {
       fullName: userBody.fullName,
       companyName: userBody.companyName,
@@ -842,48 +1136,20 @@ if (prefix) {
       promoCode: userBody.promoCode,
     };
 
-    // =========================
     // CREATE ROLE PROFILE
-    // =========================
-
     if (userBody.role === 'manufacture') {
-      await createManufacture(
-        data
-      );
-
-    } else if (
-      userBody.role === 'weaverManufacture'
-    ) {
-      await createWeaverManufacture(
-        data
-      );
-
-    } else if (
-      userBody.role === 'wholesaler'
-    ) {
-      await createWholesaler(
-        data
-      );
-
-    } else if (
-      userBody.role === 'retailer'
-    ) {
-      await createRetailer(
-        data
-      );
-
-    } else if (
-      userBody.role === 'channelPartner'
-    ) {
-      await createChannelPartner(
-        data
-      );
+      await createManufacture(data);
+    } else if (userBody.role === 'weaverManufacture') {
+      await createWeaverManufacture(data);
+    } else if (userBody.role === 'wholesaler') {
+      await createWholesaler(data);
+    } else if (userBody.role === 'retailer') {
+      await createRetailer(data);
+    } else if (userBody.role === 'channelPartner') {
+      await createChannelPartner(data);
     }
 
-    // =========================
     // UPDATE INVITATION
-    // =========================
-
     await Invitation.findOneAndUpdate(
       {
         email: createdUser[0].email,
@@ -895,82 +1161,53 @@ if (prefix) {
       },
       {
         new: true,
-        session: isReplicaSet
-          ? session
-          : undefined,
+        session: isReplicaSet ? session : undefined,
       }
     );
 
-    // =========================
-    // COMMIT
-    // =========================
-
+    // COMMIT TRANSACTION
     if (isReplicaSet) {
       await session.commitTransaction();
     }
 
     return createdUser[0];
+  } catch (error) {
+    // ROLLBACK TRANSACTION
+    if (isReplicaSet && session.inTransaction()) {
+      await session.abortTransaction();
+    }
 
-  // } catch (error) {
+    // HANDLE DUPLICATE KEY
+    if (error.code === 11000) {
+      const duplicateField = Object.keys(
+        error.keyPattern || error.keyValue || {}
+      )[0];
 
-  //   // Rollback transaction
-  //   if (
-  //     isReplicaSet &&
-  //     session.inTransaction()
-  //   ) {
-  //     await session.abortTransaction();
-  //   }
+      if (duplicateField === 'mobileNumber') {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          'Mobile number already registered'
+        );
+      }
 
-  //   throw error;
+      if (duplicateField === 'email') {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          'Email already registered'
+        );
+      }
 
-  // } finally {
-  //   await session.endSession();
-  // }
-  }
-  catch (error) {
-
-  // Rollback transaction
-  if (
-    isReplicaSet &&
-    session.inTransaction()
-  ) {
-    await session.abortTransaction();
-  }
-
-  // Handle MongoDB duplicate key errors
-  if (error.code === 11000) {
-
-    const duplicateField = Object.keys(
-      error.keyPattern || error.keyValue || {}
-    )[0];
-
-    if (duplicateField === 'mobileNumber') {
       throw new ApiError(
         httpStatus.BAD_REQUEST,
-        'Mobile number already registered'
+        `${duplicateField || 'Field'} already exists`
       );
     }
 
-    if (duplicateField === 'email') {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Email already registered'
-      );
-    }
-
-    throw new ApiError(
-      httpStatus.BAD_REQUEST,
-      `${duplicateField || 'Field'} already exists`
-    );
+    throw error;
+  } finally {
+    await session.endSession();
   }
-
-  throw error;
-
-} finally {
-  await session.endSession();
-}
 };
-
 
 /**
  * Query users

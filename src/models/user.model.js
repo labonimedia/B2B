@@ -147,15 +147,29 @@ referredBySalesmanId: {
       ref: 'SubscriptionPlan',
     },
 
-    subscriptionStatus: {
-      type: String,
-      enum: ['active', 'expired', 'cancelled'],
-      default: 'expired',
-    },
+ subscriptionStatus: {
+  type: String,
+  enum: ['trial', 'active', 'expired', 'cancelled'],
+  default: 'expired',
+},
 
     subscriptionStartDate: Date,
 
     subscriptionExpiryDate: Date,
+    isTrialUsed: {
+  type: Boolean,
+  default: false,
+},
+
+trialStartDate: {
+  type: Date,
+  default: null,
+},
+
+trialExpiryDate: {
+  type: Date,
+  default: null,
+},
 
     lastPaymentId: {
       type: mongoose.Schema.Types.ObjectId,
