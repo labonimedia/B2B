@@ -7,6 +7,7 @@ const register = {
       .trim()
       .uppercase()
       .pattern(/^[A-Z0-9_-]{4,20}$/)
+      .allow('')
       .optional()
       .messages({
         'string.pattern.base': 'Referral code must contain 4-20 characters (letters, numbers, _ or -)',
